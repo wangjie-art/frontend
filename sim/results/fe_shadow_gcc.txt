@@ -1,0 +1,16 @@
+
+=========================================================================================
+  SEMANTAGE-MTP-192 + Lookahead FTQ + Macro-Twig Shadow Prefetcher (3.0 GHz, ppu_lag=3)
+  Memory: 32KiB 4w L1I (10c L2 hit) | 256KiB 8w L2I (35c miss) | 64e 4w ITLB (20c miss)
+=========================================================================================
+  Pure User Insns   : 4040516725 | MacroBlocks: 359036486 | CondBr MPKI: 3.1428
+  Shadow Walker     : Walks=355574069 | AvgWalkDepth=5.26 hops (~59.2 insns lookahead)
+  Slot Partial Roll : 7275525 misp blocks preserved 79612578 valid pre-slot insns
+  ---------------------------------------------------------------------------------------
+  [Mode A] Demand   : L1I MPKI=3.4148 | L2I MPKI=0.1772 | ITLB MPKI=0.2710 | Stall=177.78M cyc | IPC=4.144
+  [Mode B] FDIP     : L1I MPKI=1.3718 | L2I MPKI=0.0930 | ITLB MPKI=0.0521 | Stall=69.04M cyc | IPC=4.664
+  [Mode C] Shadow   : L1I MPKI=1.3348 | L2I MPKI=0.0931 | ITLB MPKI=0.0579 | Stall=68.01M cyc | IPC=4.669
+  ---------------------------------------------------------------------------------------
+  Shadow vs Demand  : L1I MPKI -60.91% | L2I MPKI -47.50% | ITLB MPKI -78.66% | IPC +12.68%
+  Shadow vs FDIP    : L1I MPKI -2.70% | L2I MPKI +0.04% | ITLB MPKI +10.96% | IPC +0.12%
+=========================================================================================

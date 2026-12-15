@@ -1,0 +1,2 @@
+Official 192KB TAGE-SC-L (190.409 KiB = 1559831 bits)
+PureInsns: 1984043824 | CondBr: 322315537 | TotalMisp: 1471411 | MPKI: 0.7416 | MR: 0.4565%

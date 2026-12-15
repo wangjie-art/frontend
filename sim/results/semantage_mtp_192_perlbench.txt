@@ -1,0 +1,12 @@
+
+================================================================================
+  SEMANTAGE-MTP-192 (Macro-Block 2-Taken + 37-Bank SPE, 189.661 KiB <= 192.000 KiB)
+================================================================================
+  Storage Audit     : Micro=1469991 b (179.442 KiB) + Macro=83712 b (10.219 KiB) = 1553703 b (189.661 KiB)
+  Pure User Insns   : 1984044863 | TotalBr: 442341141 | CondBr: 322289576
+  Macro Twig Blocks : 171250602 (cond-blks: 139338828, 2-Taken sealed: 23.54%)
+  Block Throughput  : Avg 11.59 insns/blk | 1.88 cond/blk | 1.41 taken/blk
+  Macro Shape+Chain : ShapeHit=99.32% | DomMatch=91.01% | NextPtr=81.87% | AvgChain=6.82 twigs (~79.0 insns)
+  Macro->Micro Prior: Overrides=582285 (Acc=1.01%)
+  Total Misp        : 2043394 | MPKI = 1.0299 | CondBr MR = 0.6340% | Whole-Block 0-Misp = 98.66%
+================================================================================

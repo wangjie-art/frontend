@@ -1,1 +1,43 @@
-# frontend
+# SEMANTAGE-MTP-192: 3.0 GHz Multi-Level Overriding RV64 Frontend
+
+Production-oriented RTL, QEMU 11.2.0 cycle-level frontend/BPU models, SPEC CPU2006 full-trace results, interactive architecture whitepaper, and full bilingual papers for **SEMANTAGE** and the **3.0 GHz SEMANTAGE-MTP-192 Overriding Frontend**.
+
+## Architecture Highlights
+
+- **Multi-Level 3.0 GHz Overriding Pipeline (`333 ps` target)**:
+  - **S1 (`semantage_uftb_s1.sv`)**: 256-entry 4-way Micro-FTB (`1c`, zero-bubble taken loop).
+  - **S2 (`semantage_main_ftb_s2.sv`)**: 4096-entry 4-way MainFTB + 32-entry Hardware RAS + 1024-entry ITTAGE (`2c`, 1-cycle override).
+  - **S3 (`semantage_tage_3ghz_s3.sv`)**: Single-Copy 37-Bank SEMANTAGE-MTP (`At-Least 2-Taken`, `MAX_COND=4, MAX_TAKEN=2`) + Path B Async Decode-Stage **SPE** (`PPU + CRCU + IFFU`, `lag=3` zero-penalty) (`3c`, 2-cycle override).
+- **64-Entry Lookahead FTQ (`semantage_lookahead_ftq.sv`)**: Multi-Segment Trace Descriptor with **Slot-Level Intra-Block Partial Rollback** (preserves valid prefix slots on Slot 1/2/3 mispredictions instead of flushing the entire 2-Taken block).
+- **Gated Macro-Twig Shadow Prefetcher (`semantage_shadow_prefetcher.sv`)**: `10.219 KiB` Route-B macro engine decoupled from BPU critical path, walking 5+ hops (~58–59 insns) ahead of Fetch with **Hop 1–2 Direct ITLB gating** (eliminating deep-hop ITLB thrashing observed on `403.gcc`).
+- **Strict Silicon Budget**: Total BPU storage `189.661 KiB` (`179.442 KiB` Micro + `10.219 KiB` Macro) under the `192.000 KiB` ceiling; `SEMANTAGE-64` at `63.869 KiB` (`-1,400 bits` vs. official 64 KiB TAGE-SC-L).
+
+## Repository Layout
+
+| Directory / File | Description |
+| :--- | :--- |
+| `rtl/` | 22 synthesizable SystemVerilog-2012/2017 modules (`semantage_fe_3ghz_top.sv` + S1/S2/S3, Lookahead FTQ, Shadow Prefetcher, SPE `PPU/CRCU/IFFU`, 2-Bank 1RW SRAM wrappers, MTP arbiter) |
+| `tb/` | Self-checking SystemVerilog testbenches (`tb_semantage_fe_3ghz.sv`, `tb_semantage_mtp_smoke.sv`, `tb_semantage_smoke.sv`) |
+| `constraints/` | 3.0 GHz (`333 ps`) synthesis & timing constraints (`semantage_fe_3ghz.sdc`) |
+| `filelist.f` | Ordered SystemVerilog compile filelist for Verilator / VCS / Xcelium |
+| `docs/semantage_fe_3ghz_arch.html` | Offline interactive 3.0 GHz Frontend architecture whitepaper (interactive SVG block diagram, 4-scenario cycle-by-cycle pipeline timeline, SPEC06 A/B/C tables, RTL index) |
+| `docs/papers/` | Full bilingual SEMANTAGE papers in both Markdown and PDF (`SEMANTAGE_RV64_Paper_ZH.{md,pdf}`, `SEMANTAGE_RV64_Paper_EN.{md,pdf}`) |
+| `sim/src/` | QEMU 11.2.0 RV64 plugin C++ models (`SEMANTAGE-64/192`, `SEMANTAGE-MTP-192`, `3.0 GHz FE v1/v2`, `Lookahead FTQ + Shadow Prefetcher`, and clean Official TAGE-SC-L baselines) |
+| `sim/results/` | Curated SPEC CPU2006 full-trace `.txt` evaluation reports (`6.025B` core + `11.861B` 6-workload generalization) |
+
+## Key Verified SPEC CPU2006 Results (RV64, QEMU 11.2.0)
+
+### 1. Single-Branch SEMANTAGE (6 Workloads, 11.861B User Instructions)
+
+| Predictor | Storage | `perlbench+gcc` MPKI (6.025B) | 6-Workload Geomean vs. Official | Total Misp. Eliminated |
+| :--- | :---: | :---: | :---: | :---: |
+| **SEMANTAGE-64** | 63.869 KiB (-1,400 b) | **2.7529** (-1.01%) | **-0.75%** (4/6 wins) | -236,572 |
+| **SEMANTAGE-192** | 191.192 KiB | **2.2684** (-1.50%) | **-2.19%** (5/6 wins, `-4.18%` gobmk, `-3.29%` sjeng) | -821,526 |
+
+### 2. SEMANTAGE-MTP-192 & 3.0 GHz Frontend (`400.perlbench` 1.984B + `403.gcc` 4.041B)
+
+- **SEMANTAGE-MTP-192 v2 (`189.661 KiB`)**: Combined **`2.3251 MPKI`** (`-13.86%` vs. `MPC-TwigNet v0.8.B0` `2.6993`), `11.59 / 11.25 insns/blk`, `1.41 / 1.50 taken/blk`.
+- **3.0 GHz Multi-Level Frontend v2 (`ppu_lag=3`)**: Pure-FE fetch bandwidth `8.08 / 7.45 insns/cyc`; 14-cycle misprediction IPC **`6.458 / 5.067`** (`-0.03% / -0.02%` vs. ideal `lag=0`).
+- **Lookahead FTQ + Macro-Twig Shadow Prefetcher (`ppu_lag=3`, 32 KiB L1I / 256 KiB L2I / 64e ITLB)**:
+  - `400.perlbench`: L1I MPKI `5.8079 → 2.1897 (-62.30%)`, ITLB MPKI `0.6837 → 0.1789 (-73.84% vs. Demand, -9.21% vs. FDIP)`, IPC `4.395 → 5.524 (+25.69%)`.
+  - `403.gcc`: L1I MPKI `3.4148 → 1.3348 (-60.91% vs. Demand, -2.70% vs. FDIP)`, L2I MPKI `0.1772 → 0.0931 (-47.50%)`, IPC `4.144 → 4.669 (+12.68%)`; Partial Rollback preserved `79.6M` instructions across `7.28M` blocks.

@@ -1,0 +1,16 @@
+
+=====================================================================================
+  SEMANTAGE-MTP-192 3.0 GHz FTB Multi-Level Frontend v2 (ppu_lag=0 macro-blks)
+  S1: uFTB-256 (1c) -> S2: MainFTB-4K+RAS-32 (2c) -> S3: 37B-TAGE+ITTAGE (3c) -> S4: SPE
+=====================================================================================
+  Pure User Insns   : 1984046466 | MacroBlocks: 171255023 (Avg 11.59 insns/blk, 1.41 taken/blk, 2T=23.54%)
+  S1 uFTB-256 (1c)  : Hit=84.11% | Zero-Bubble Exact-OK=69.72%
+  S2 MainFTB (2c)   : Hit=99.57% | S2-Overrides=24948037 (14.57% blks, +1c bubble)
+  S3 37B-TAGE (3c)  : CondBr MPKI=0.8660 | S3-Overrides=24696419 (14.42% blks, +2c bubble)
+  S4 SPE Override   : CondBr MPKI=0.7460 | BrOv=678699 (0.211% br, Acc=67.55%)
+                      BlkOv=666842 (0.39% blks) | Helped=425984 vs Hurt=198265 (Net=+227719 blks)
+  RAS-32 / ITTAGE   : RAS-32 MPKI=0.0172 | ITTAGE MPKI=1.0364
+  Backend Flushes   : S3-only=4621885 (2.70% blks) | With-S4=4393822 (Cond=1407325, Tgt=2986497)
+  Frontend BW (IPC) : Pure-FE PathB=8.08 | Pure-FE PathA(Late-S4)=8.01 insns/cyc
+  End-to-End (14c)  : S3-Only=6.394 | PathA(Late-S4,+3c)=6.419 | PathB(S3-SPE,+0c)=6.460 insns/cyc
+=====================================================================================

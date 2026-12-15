@@ -1,0 +1,21 @@
+# Build artifacts & shared libraries
+*.dylib
+*.so
+*.o
+*.a
+*.out
+*.err
+*.log
+simv*
+csrc/
+obj_dir/
+*.vcd
+*.fsdb
+*.wlf
+
+# OS & editor junk
+.DS_Store
+.vscode/
+*.swp
+*~
+__pycache__/

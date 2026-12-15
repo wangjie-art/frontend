@@ -1,0 +1,669 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>SEMANTAGE-MTP-192 — 3.0 GHz 多级覆盖前端架构白皮书</title>
+<style>
+  :root {
+    --bg: #0b0f17;
+    --panel: #131a26;
+    --panel-2: #192334;
+    --border: #26334a;
+    --text: #e6edf7;
+    --muted: #93a4be;
+    --blue: #4da3ff;
+    --cyan: #2bd9c5;
+    --amber: #ffb84d;
+    --purple: #b388ff;
+    --rose: #ff6b8b;
+    --green: #3ddc84;
+    --mono: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+    --sans: -apple-system, BlinkMacSystemFont, "SF Pro Text", "PingFang SC", "Segoe UI", sans-serif;
+  }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0;
+    font-family: var(--sans);
+    background: radial-gradient(1200px 600px at 15% -10%, #16243d 0%, var(--bg) 55%);
+    color: var(--text);
+    line-height: 1.65;
+  }
+  .wrap { max-width: 1200px; margin: 0 auto; padding: 32px 24px 80px; }
+  header {
+    border: 1px solid var(--border);
+    background: linear-gradient(135deg, rgba(25,35,52,0.92), rgba(15,22,34,0.96));
+    border-radius: 16px;
+    padding: 32px 36px;
+    margin-bottom: 28px;
+    box-shadow: 0 20px 50px rgba(0,0,0,0.4);
+  }
+  .badge-row { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 14px; }
+  .badge {
+    font-family: var(--mono);
+    font-size: 12px;
+    padding: 4px 10px;
+    border-radius: 999px;
+    border: 1px solid var(--border);
+    background: rgba(77,163,255,0.1);
+    color: var(--blue);
+  }
+  .badge.cyan { background: rgba(43,217,197,0.1); color: var(--cyan); border-color: rgba(43,217,197,0.3); }
+  .badge.amber { background: rgba(255,184,77,0.1); color: var(--amber); border-color: rgba(255,184,77,0.3); }
+  .badge.green { background: rgba(61,220,132,0.1); color: var(--green); border-color: rgba(61,220,132,0.3); }
+  h1 { margin: 0 0 10px; font-size: 30px; letter-spacing: -0.4px; }
+  .subtitle { color: var(--muted); font-size: 15px; max-width: 880px; margin: 0; }
+
+  .kpi-grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(210px, 1fr));
+    gap: 14px;
+    margin: 24px 0 32px;
+  }
+  .kpi {
+    background: var(--panel);
+    border: 1px solid var(--border);
+    border-radius: 12px;
+    padding: 16px 18px;
+  }
+  .kpi .label { font-size: 12px; color: var(--muted); text-transform: uppercase; letter-spacing: 0.5px; }
+  .kpi .val { font-family: var(--mono); font-size: 24px; font-weight: 700; margin: 4px 0; color: var(--text); }
+  .kpi .sub { font-size: 12px; color: var(--cyan); }
+
+  section {
+    background: var(--panel);
+    border: 1px solid var(--border);
+    border-radius: 16px;
+    padding: 26px 28px;
+    margin-bottom: 24px;
+  }
+  h2 {
+    margin: 0 0 16px;
+    font-size: 20px;
+    display: flex;
+    align-items: center;
+    gap: 10px;
+  }
+  h2 .num {
+    font-family: var(--mono);
+    font-size: 13px;
+    color: var(--blue);
+    background: rgba(77,163,255,0.14);
+    border: 1px solid rgba(77,163,255,0.35);
+    padding: 2px 8px;
+    border-radius: 6px;
+  }
+  p { color: #cbd6e8; margin: 0 0 12px; }
+
+  /* Interactive Architecture Diagram */
+  .arch-container {
+    display: grid;
+    grid-template-columns: 1.65fr 1fr;
+    gap: 18px;
+    align-items: stretch;
+  }
+  @media (max-width: 920px) { .arch-container { grid-template-columns: 1fr; } }
+  .svg-box {
+    background: #0e1420;
+    border: 1px solid var(--border);
+    border-radius: 12px;
+    padding: 12px;
+    overflow-x: auto;
+  }
+  svg text { font-family: var(--sans); user-select: none; }
+  .node { cursor: pointer; transition: filter 0.15s ease, transform 0.15s ease; }
+  .node:hover { filter: brightness(1.18); }
+  .node.active rect { stroke-width: 2.6; filter: drop-shadow(0 0 8px rgba(77,163,255,0.55)); }
+
+  .inspector {
+    background: var(--panel-2);
+    border: 1px solid var(--border);
+    border-radius: 12px;
+    padding: 18px 20px;
+    display: flex;
+    flex-direction: column;
+    justify-content: space-between;
+  }
+  .inspector h3 { margin: 0 0 6px; font-size: 17px; color: var(--blue); }
+  .inspector .file-pill {
+    font-family: var(--mono);
+    font-size: 12px;
+    color: var(--cyan);
+    background: rgba(43,217,197,0.1);
+    border: 1px solid rgba(43,217,197,0.28);
+    padding: 3px 8px;
+    border-radius: 6px;
+    display: inline-block;
+    margin-bottom: 12px;
+  }
+  .inspector ul { padding-left: 18px; margin: 8px 0 0; color: #cbd6e8; font-size: 13.5px; }
+  .inspector li { margin-bottom: 6px; }
+
+  /* Pipeline Timeline Switcher */
+  .tabs { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 16px; }
+  .tab-btn {
+    background: var(--panel-2);
+    color: var(--muted);
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    padding: 8px 14px;
+    font-size: 13px;
+    cursor: pointer;
+    font-family: var(--sans);
+    transition: all 0.15s;
+  }
+  .tab-btn.active {
+    background: rgba(77,163,255,0.18);
+    color: #fff;
+    border-color: var(--blue);
+  }
+  .timeline-grid {
+    display: grid;
+    grid-template-columns: 150px repeat(7, 1fr);
+    gap: 6px;
+    font-family: var(--mono);
+    font-size: 12px;
+    align-items: center;
+  }
+  .tl-hdr { color: var(--muted); text-align: center; padding: 6px; background: #0e1420; border-radius: 6px; }
+  .tl-row-lbl { color: #cbd6e8; padding: 8px; font-weight: 600; }
+  .tl-cell {
+    text-align: center;
+    padding: 8px 4px;
+    border-radius: 6px;
+    border: 1px solid transparent;
+    min-height: 34px;
+  }
+  .c-s1 { background: rgba(61,220,132,0.18); border-color: rgba(61,220,132,0.45); color: var(--green); }
+  .c-s2 { background: rgba(77,163,255,0.18); border-color: rgba(77,163,255,0.45); color: var(--blue); }
+  .c-s3 { background: rgba(179,136,255,0.18); border-color: rgba(179,136,255,0.45); color: var(--purple); }
+  .c-bub { background: rgba(255,107,139,0.16); border-color: rgba(255,107,139,0.45); color: var(--rose); }
+  .c-keep { background: rgba(43,217,197,0.18); border-color: rgba(43,217,197,0.5); color: var(--cyan); }
+  .c-empty { background: #0e1420; color: #3d4d66; }
+
+  /* Tables */
+  table { width: 100%; border-collapse: collapse; font-size: 13.5px; margin-top: 10px; }
+  th, td { padding: 10px 12px; border-bottom: 1px solid var(--border); text-align: left; }
+  th { color: var(--muted); font-weight: 600; background: #0e1420; font-size: 12px; text-transform: uppercase; }
+  td.num, th.num { text-align: right; font-family: var(--mono); }
+  tr:hover td { background: rgba(77,163,255,0.05); }
+  .win { color: var(--green); font-weight: 700; }
+  .warn { color: var(--amber); font-weight: 600; }
+
+  /* Tier Cards */
+  .tier-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); gap: 14px; margin-top: 12px; }
+  .tier-card {
+    background: var(--panel-2);
+    border: 1px solid var(--border);
+    border-radius: 12px;
+    padding: 16px 18px;
+  }
+  .tier-card h4 { margin: 0 0 6px; font-size: 15px; }
+  .tier-card.t1 h4 { color: var(--green); }
+  .tier-card.t2 h4 { color: var(--blue); }
+  .tier-card.t3 h4 { color: var(--amber); }
+
+  /* Bar chart */
+  .bar-row { display: grid; grid-template-columns: 160px 1fr 78px; gap: 10px; align-items: center; margin: 8px 0; font-size: 13px; }
+  .bar-track { background: #0e1420; border: 1px solid var(--border); height: 22px; border-radius: 6px; overflow: hidden; }
+  .bar-fill { height: 100%; border-radius: 5px; transition: width 0.4s ease; }
+
+  code { font-family: var(--mono); background: #0e1420; padding: 2px 6px; border-radius: 5px; font-size: 12.5px; color: var(--cyan); }
+  footer { text-align: center; color: var(--muted); font-size: 12.5px; margin-top: 32px; }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <header>
+    <div class="badge-row">
+      <span class="badge">RV64GC · 3.0 GHz (333 ps)</span>
+      <span class="badge cyan">At-Least 2-Taken Macro-Block</span>
+      <span class="badge green">189.661 KiB &le; 192.000 KiB</span>
+      <span class="badge amber">Lookahead FTQ + Gated Shadow Prefetcher</span>
+    </div>
+    <h1>SEMANTAGE-MTP-192 · 3.0 GHz 多级覆盖前端架构白皮书</h1>
+    <p class="subtitle">
+      面向 3.0 GHz 商业级乱序 RISC-V 处理器的完整取指前端蓝图：融合 <strong>S1 uFTB-256 零气泡预测</strong>、<strong>S2 MainFTB-4K + RAS-32 + ITTAGE-1K 覆盖</strong>、<strong>S3 单份 37-Bank SEMANTAGE-MTP + Path B 异步语义溯源引擎 (SPE)</strong>、<strong>64 项超前 FTQ（Slot 级块内局部回滚）</strong> 以及 <strong>ITLB 门控 Macro-Twig 影子预取器</strong>。
+    </p>
+  </header>
+
+  <div class="kpi-grid">
+    <div class="kpi">
+      <div class="label">方向核综合 MPKI (6.025B)</div>
+      <div class="val">2.3251</div>
+      <div class="sub">较 MPC-TwigNet v0.8.B0 降低 -13.86%</div>
+    </div>
+    <div class="kpi">
+      <div class="label">总存储预算 (BPU + Macro)</div>
+      <div class="val">189.66 KiB</div>
+      <div class="sub">179.44 KiB Micro + 10.22 KiB Macro</div>
+    </div>
+    <div class="kpi">
+      <div class="label">3.0 GHz 纯前端带宽 (lag=3)</div>
+      <div class="val">8.08 / 7.45</div>
+      <div class="sub">perlbench / gcc (insns/cycle)</div>
+    </div>
+    <div class="kpi">
+      <div class="label">影子预取 L1I / ITLB 降幅</div>
+      <div class="val">-62% / -79%</div>
+      <div class="sub">平均超前 5.0–5.3 跳 (~59 条指令)</div>
+    </div>
+    <div class="kpi">
+      <div class="label">局部回滚保住有效指令</div>
+      <div class="val">8,867 万条</div>
+      <div class="sub">815 万次误预测块免全块冲刷</div>
+    </div>
+  </div>
+
+  <!-- Section 1: Interactive Block Diagram -->
+  <section>
+    <h2><span class="num">01</span> 3.0 GHz 多级覆盖前端微架构总览（点击模块查看 RTL 细节）</h2>
+    <p>前端采用 <strong>3 级流水覆盖（S1 &rarr; S2 &rarr; S3）</strong> 与 <strong>旁路异步解耦（Path B SPE + Shadow Prefetcher）</strong> 架构。关键路径严格控制在 <code>&le; 265 ps</code>（333 ps 周期扣除 25 ps 时钟不确定度与 43 ps 寄存器开销）。点击下方任意模块可查看对应 RTL 文件与设计约束：</p>
+    <div class="arch-container">
+      <div class="svg-box">
+        <svg viewBox="0 0 720 430" width="100%" height="auto">
+          <defs>
+            <marker id="arr" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+              <path d="M 0 1 L 10 5 L 0 9 z" fill="#5e7699" />
+            </marker>
+            <marker id="arr-c" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+              <path d="M 0 1 L 10 5 L 0 9 z" fill="#2bd9c5" />
+            </marker>
+            <marker id="arr-r" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+              <path d="M 0 1 L 10 5 L 0 9 z" fill="#ff6b8b" />
+            </marker>
+          </defs>
+
+          <!-- Stage labels -->
+          <text x="148" y="22" fill="#93a4be" font-size="11" font-weight="600">S0 / S1 (1c · 0 气泡)</text>
+          <text x="330" y="22" fill="#93a4be" font-size="11" font-weight="600">S2 (2c · +1c 覆盖)</text>
+          <text x="518" y="22" fill="#93a4be" font-size="11" font-weight="600">S3 (3c · +2c 覆盖)</text>
+
+          <!-- PC Gen -->
+          <g class="node" data-id="pcgen">
+            <rect x="18" y="46" width="92" height="120" rx="10" fill="#172336" stroke="#4da3ff" stroke-width="1.6"/>
+            <text x="64" y="88" fill="#e6edf7" font-size="13" font-weight="700" text-anchor="middle">PC Gen</text>
+            <text x="64" y="108" fill="#93a4be" font-size="10.5" text-anchor="middle">BE &gt; S3</text>
+            <text x="64" y="123" fill="#93a4be" font-size="10.5" text-anchor="middle">&gt; S2 &gt; S1</text>
+            <text x="64" y="146" fill="#4da3ff" font-size="10" text-anchor="middle">Override Mux</text>
+          </g>
+
+          <!-- S1 uFTB -->
+          <g class="node active" data-id="s1">
+            <rect x="140" y="38" width="150" height="136" rx="10" fill="#132924" stroke="#3ddc84" stroke-width="1.8"/>
+            <text x="215" y="64" fill="#3ddc84" font-size="13.5" font-weight="700" text-anchor="middle">S1: uFTB-256</text>
+            <text x="215" y="84" fill="#cbd6e8" font-size="11" text-anchor="middle">64×4 FF/RegFile 阵列</text>
+            <text x="215" y="102" fill="#cbd6e8" font-size="11" text-anchor="middle">4 路 Exit Target 槽</text>
+            <text x="215" y="120" fill="#93a4be" font-size="10.5" text-anchor="middle">命中率 84.1%–86.7%</text>
+            <text x="215" y="142" fill="#3ddc84" font-size="10.5" text-anchor="middle">零气泡 1-Cycle 闭环</text>
+          </g>
+
+          <!-- S2 MainFTB + RAS -->
+          <g class="node" data-id="s2">
+            <rect x="320" y="38" width="166" height="136" rx="10" fill="#142238" stroke="#4da3ff" stroke-width="1.8"/>
+            <text x="403" y="64" fill="#4da3ff" font-size="13.5" font-weight="700" text-anchor="middle">S2: MainFTB-4K</text>
+            <text x="403" y="84" fill="#cbd6e8" font-size="11" text-anchor="middle">2×512 双 Bank 1RW SRAM</text>
+            <text x="403" y="102" fill="#cbd6e8" font-size="11" text-anchor="middle">+ WCB-8 写合并缓冲</text>
+            <text x="403" y="120" fill="#cbd6e8" font-size="11" text-anchor="middle">+ RAS-32 + ITTAGE-1K</text>
+            <text x="403" y="142" fill="#4da3ff" font-size="10.5" text-anchor="middle">命中率 99.5% · 纠偏 Target</text>
+          </g>
+
+          <!-- S3 SEMANTAGE + SPE -->
+          <g class="node" data-id="s3">
+            <rect x="516" y="38" width="186" height="136" rx="10" fill="#211836" stroke="#b388ff" stroke-width="1.8"/>
+            <text x="609" y="62" fill="#b388ff" font-size="13.5" font-weight="700" text-anchor="middle">S3: SEMANTAGE-MTP</text>
+            <text x="609" y="82" fill="#cbd6e8" font-size="11" text-anchor="middle">单份 37-Bank TAGE (4-Slot)</text>
+            <text x="609" y="100" fill="#cbd6e8" font-size="11" text-anchor="middle">+ Path B 异步 SPE (lag=3)</text>
+            <text x="609" y="118" fill="#cbd6e8" font-size="11" text-anchor="middle">PPU + CRCU + IFFU 融合</text>
+            <text x="609" y="142" fill="#b388ff" font-size="10.5" text-anchor="middle">At-Least 2-Taken 封块仲裁</text>
+          </g>
+
+          <!-- Lookahead FTQ -->
+          <g class="node" data-id="ftq">
+            <rect x="140" y="216" width="276" height="104" rx="10" fill="#132533" stroke="#2bd9c5" stroke-width="1.8"/>
+            <text x="278" y="242" fill="#2bd9c5" font-size="13.5" font-weight="700" text-anchor="middle">64 项超前 FTQ (Lookahead FTQ)</text>
+            <text x="278" y="262" fill="#cbd6e8" font-size="11" text-anchor="middle">多段轨迹描述符 · S1 入队 / S2-S3 原地覆盖</text>
+            <text x="278" y="280" fill="#cbd6e8" font-size="11" text-anchor="middle">Slot 级块内局部回滚 (保留前置 0..bad-1 槽)</text>
+            <text x="278" y="300" fill="#2bd9c5" font-size="10.5" text-anchor="middle">解耦派发至 I-Cache / Pre-Decode</text>
+          </g>
+
+          <!-- Shadow Prefetcher -->
+          <g class="node" data-id="shadow">
+            <rect x="444" y="216" width="258" height="104" rx="10" fill="#2a2114" stroke="#ffb84d" stroke-width="1.8"/>
+            <text x="573" y="242" fill="#ffb84d" font-size="13.5" font-weight="700" text-anchor="middle">门控 Macro-Twig 影子预取器</text>
+            <text x="573" y="262" fill="#cbd6e8" font-size="11" text-anchor="middle">10.22 KiB Shape + Direct + LeanFork 图</text>
+            <text x="573" y="280" fill="#cbd6e8" font-size="11" text-anchor="middle">1-hop/cyc 自主游走 (Hop 1..8 ≈ 59 insns)</text>
+            <text x="573" y="300" fill="#ffb84d" font-size="10.5" text-anchor="middle">Hop 1..2 门控 ITLB · Hop 4..8 仅 L2I</text>
+          </g>
+
+          <!-- I-Cache & Pre-Decode Bar -->
+          <g class="node" data-id="mem">
+            <rect x="140" y="352" width="562" height="58" rx="10" fill="#171d29" stroke="#5e7699" stroke-width="1.4"/>
+            <text x="421" y="376" fill="#e6edf7" font-size="13" font-weight="700" text-anchor="middle">指令存储层次 &amp; 预译码反馈 (Path B)</text>
+            <text x="421" y="396" fill="#93a4be" font-size="11" text-anchor="middle">32 KiB 4w L1I (10c L2 命中) · 256 KiB 8w L2I (35c 缺失) · 64-entry 4w ITLB (20c) · 异步解耦元数据 (ppu_lag=3)</text>
+          </g>
+
+          <!-- Connectors -->
+          <line x1="110" y1="106" x2="138" y2="106" stroke="#5e7699" stroke-width="2" marker-end="url(#arr)"/>
+          <line x1="290" y1="106" x2="318" y2="106" stroke="#5e7699" stroke-width="2" marker-end="url(#arr)"/>
+          <line x1="486" y1="106" x2="514" y2="106" stroke="#5e7699" stroke-width="2" marker-end="url(#arr)"/>
+
+          <!-- S1/S2/S3 to FTQ -->
+          <line x1="215" y1="174" x2="215" y2="214" stroke="#2bd9c5" stroke-width="1.8" marker-end="url(#arr-c)"/>
+          <line x1="365" y1="174" x2="365" y2="214" stroke="#2bd9c5" stroke-width="1.8" marker-end="url(#arr-c)"/>
+          <line x1="560" y1="174" x2="560" y2="214" stroke="#ffb84d" stroke-width="1.6" stroke-dasharray="4 3" marker-end="url(#arr)"/>
+
+          <!-- FTQ & Shadow to Mem -->
+          <line x1="278" y1="320" x2="278" y2="350" stroke="#2bd9c5" stroke-width="1.8" marker-end="url(#arr-c)"/>
+          <line x1="573" y1="320" x2="573" y2="350" stroke="#ffb84d" stroke-width="1.8" marker-end="url(#arr)"/>
+
+          <!-- Feedback Override Loop -->
+          <path d="M 609 174 L 609 194 L 64 194 L 64 168" fill="none" stroke="#ff6b8b" stroke-width="1.6" stroke-dasharray="5 3" marker-end="url(#arr-r)"/>
+          <text x="336" y="190" fill="#ff6b8b" font-size="10" text-anchor="middle">S2 (+1c) / S3 (+2c) / Backend Redirect 覆盖回环</text>
+        </svg>
+      </div>
+
+      <div class="inspector" id="inspector">
+        <div>
+          <h3 id="ins-title">S1: uFTB-256 零气泡微分支目标缓冲</h3>
+          <span class="file-pill" id="ins-file">rtl/semantage_uftb_s1.sv</span>
+          <p id="ins-desc" style="font-size:13.5px;">面向 3.0 GHz 单周期（&lt; 240 ps）闭合设计的纯寄存器阵列微 FTB，负责维持每周期一个宏观块（~11.4 条指令）的零气泡前冲流。</p>
+          <ul id="ins-list">
+            <li><strong>物理结构</strong>：64 sets × 4 ways FF/RegFile 阵列（256 项），无 SRAM 读取延迟。</li>
+            <li><strong>多出口目标槽</strong>：每项保存 4 个按 <code>dir_mask</code> 索引的出口槽，根治 2-Taken 宏观块多路径伪目标失配（Target 冲刷骤降 79%–90%）。</li>
+            <li><strong>实测表现</strong>：SPEC06 命中率 84.11%（perlbench）/ 86.70%（gcc），零气泡精确预测占比 66.7%–69.7%。</li>
+          </ul>
+        </div>
+        <div style="font-size:12px;color:var(--muted);border-top:1px solid var(--border);padding-top:10px;margin-top:12px;">
+          提示：点击左侧任意架构模块框，实时切换查看其 RTL 实现与 3.0 GHz 时序收敛策略。
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <!-- Section 2: Interactive Pipeline Timing Scenarios -->
+  <section>
+    <h2><span class="num">02</span> 流水线时序场景交互演示（3.0 GHz · 333 ps / Cycle）</h2>
+    <div class="tabs">
+      <button class="tab-btn active" onclick="showScenario('hit', this)">场景 A：S1 uFTB 零气泡命中 (0c)</button>
+      <button class="tab-btn" onclick="showScenario('s2ov', this)">场景 B：S2 MainFTB/RAS 纠偏 (+1c)</button>
+      <button class="tab-btn" onclick="showScenario('s3ov', this)">场景 C：S3 SEMANTAGE+SPE 纠偏 (+2c)</button>
+      <button class="tab-btn" onclick="showScenario('partial', this)">场景 D：超前 FTQ 块内局部回滚</button>
+    </div>
+    <p id="sc-desc">理想高频稳态（占 ~67%–70% 宏观块）：S1 uFTB 预测的方向与目标均与 S2/S3 一致，PC 连续每周期前冲 1 个宏观块，零流水线气泡。</p>
+    <div id="timeline-box"></div>
+  </section>
+
+  <!-- Section 3: Shadow Prefetcher Tiered Policy & Benchmark Data -->
+  <section>
+    <h2><span class="num">03</span> 门控 Macro-Twig 影子预取器与 6.025B SPEC06 实测对比</h2>
+    <p>影子预取器零成本复用 <code>10.219 KiB</code> Route-B 宏观块拓扑图（<code>MacroTwigShapeTable + DirectSynapse + LeanFork</code>），在关键路径外以 1-hop/cycle 自主超前游走 <strong>5.00–5.26 跳（~58–59 条指令）</strong>。为彻底消除 <code>403.gcc</code> 上小容量 64-entry L1 ITLB 的颠簸，RTL 强制执行三级置信度门控准则：</p>
+    <div class="tier-grid">
+      <div class="tier-card t1">
+        <h4>Tier 1 · Hop 1–2 (Direct Synapse)</h4>
+        <p style="font-size:13px;">高置信度确定性后继链。同时下发 <code>pf_l1i=1</code>、<code>pf_l2i=1</code>、<code>pf_itlb=1</code>，完整隐藏 20c ITLB 与 10c L2 延迟。</p>
+      </div>
+      <div class="tier-card t2">
+        <h4>Tier 2 · Hop 3 (Direct Synapse)</h4>
+        <p style="font-size:13px;">中程确定性路径。仅下发 <code>pf_l1i=1</code>、<code>pf_l2i=1</code>，<strong>严格关闭 L1 ITLB 替换</strong>（<code>pf_itlb=0</code>），防止大足迹工作负载挤出热页。</p>
+      </div>
+      <div class="tier-card t3">
+        <h4>Tier 3 · Hop 4–8 &amp; Fork 备选路径</h4>
+        <p style="font-size:13px;">远端探索与双岔口备选分支。仅下发 <code>pf_l2i=1</code>（零 L1I / L1 ITLB 污染），提前把远端代码拉入 256 KiB L2I。</p>
+      </div>
+    </div>
+
+    <h3 style="margin:22px 0 8px;font-size:16px;color:#e6edf7;">全量 6.025B SPEC CPU2006 A/B/C 对比（32 KiB L1I / 256 KiB L2I / 64e ITLB，ppu_lag=3）</h3>
+    <table>
+      <thead>
+        <tr>
+          <th>基准测试</th>
+          <th>前端模式</th>
+          <th class="num">L1I MPKI</th>
+          <th class="num">L2I MPKI</th>
+          <th class="num">ITLB MPKI</th>
+          <th class="num">取指停顿 (M cyc)</th>
+          <th class="num">端到端 3.0 GHz IPC</th>
+        </tr>
+      </thead>
+      <tbody>
+        <tr>
+          <td>400.perlbench (1.984B)</td>
+          <td>Mode A: Demand</td>
+          <td class="num">5.8079</td>
+          <td class="num">0.0353</td>
+          <td class="num">0.6837</td>
+          <td class="num">144.11</td>
+          <td class="num">4.395</td>
+        </tr>
+        <tr>
+          <td>400.perlbench (1.984B)</td>
+          <td>Mode B: 常规 FDIP</td>
+          <td class="num">2.1934</td>
+          <td class="num">0.0259</td>
+          <td class="num">0.1970</td>
+          <td class="num">52.62</td>
+          <td class="num">5.512</td>
+        </tr>
+        <tr>
+          <td><strong>400.perlbench (1.984B)</strong></td>
+          <td><strong>Mode C: 超前 FTQ + 影子预取</strong></td>
+          <td class="num win">2.1897 (-62.3%)</td>
+          <td class="num win">0.0259 (-26.7%)</td>
+          <td class="num win">0.1789 (-73.8%)</td>
+          <td class="num win">51.83</td>
+          <td class="num win">5.524 (+25.69%)</td>
+        </tr>
+        <tr>
+          <td>403.gcc (4.041B)</td>
+          <td>Mode A: Demand</td>
+          <td class="num">3.4148</td>
+          <td class="num">0.1772</td>
+          <td class="num">0.2710</td>
+          <td class="num">177.78</td>
+          <td class="num">4.144</td>
+        </tr>
+        <tr>
+          <td>403.gcc (4.041B)</td>
+          <td>Mode B: 常规 FDIP</td>
+          <td class="num">1.3718</td>
+          <td class="num">0.0930</td>
+          <td class="num">0.0521</td>
+          <td class="num">69.04</td>
+          <td class="num">4.664</td>
+        </tr>
+        <tr>
+          <td><strong>403.gcc (4.041B)</strong></td>
+          <td><strong>Mode C: 超前 FTQ + 影子预取</strong></td>
+          <td class="num win">1.3348 (-60.9%)</td>
+          <td class="num win">0.0931 (-47.5%)</td>
+          <td class="num warn">0.0579* (-78.7%)</td>
+          <td class="num win">68.01</td>
+          <td class="num win">4.669 (+12.68%)</td>
+        </tr>
+      </tbody>
+    </table>
+    <p style="font-size:12.5px;color:var(--muted);margin-top:8px;">
+      *注：<code>403.gcc</code> 上未门控版本 ITLB MPKI 略高于 FDIP (+10.96%)，正是该实验暴露了深跳预取挤占 64 项 ITLB 的问题，促成 RTL 中强制加入 Hop 1–2 Direct ITLB 门控硬约束。
+    </p>
+
+    <div style="margin-top:18px;">
+      <div style="font-size:13px;color:var(--muted);margin-bottom:6px;">端到端 3.0 GHz IPC 提升对比（perlbench）</div>
+      <div class="bar-row"><span>Mode A: Demand</span><div class="bar-track"><div class="bar-fill" style="width:79.5%;background:#5e7699;"></div></div><span style="font-family:var(--mono);">4.395</span></div>
+      <div class="bar-row"><span>Mode B: 常规 FDIP</span><div class="bar-track"><div class="bar-fill" style="width:99.7%;background:#4da3ff;"></div></div><span style="font-family:var(--mono);">5.512</span></div>
+      <div class="bar-row"><span style="color:var(--green);font-weight:700;">Mode C: Shadow+FTQ</span><div class="bar-track"><div class="bar-fill" style="width:100%;background:linear-gradient(90deg,#2bd9c5,#3ddc84);"></div></div><span style="font-family:var(--mono);color:var(--green);font-weight:700;">5.524</span></div>
+    </div>
+  </section>
+
+  <!-- Section 4: RTL Module Inventory -->
+  <section>
+    <h2><span class="num">04</span> 生产级 3.0 GHz RTL 代码导航（<code>/tmp/semantage_rtl/</code>）</h2>
+    <table>
+      <thead>
+        <tr>
+          <th>文件路径</th>
+          <th>模块名</th>
+          <th>核心职责</th>
+          <th>物理 / 验证状态</th>
+        </tr>
+      </thead>
+      <tbody>
+        <tr><td><code>rtl/semantage_fe_pkg.sv</code></td><td><code>semantage_fe_pkg</code></td><td>3.0 GHz 前端结构体、哈希函数与门控枚举</td><td class="win">Static Lint Pass</td></tr>
+        <tr><td><code>rtl/semantage_sram_2bank_1rw.sv</code></td><td><code>semantage_sram_2bank_1rw</code></td><td>双 Bank 半深 1RW SRAM + WCB-8 写合并与读前递</td><td class="win">333 ps Ready</td></tr>
+        <tr><td><code>rtl/semantage_uftb_s1.sv</code></td><td><code>semantage_uftb_s1</code></td><td>S1 零气泡 64×4 uFTB + 4 出口槽</td><td class="win">1c Timing Clean</td></tr>
+        <tr><td><code>rtl/semantage_main_ftb_s2.sv</code></td><td><code>semantage_main_ftb_s2</code></td><td>S2 MainFTB-4K + RAS-32 + ITTAGE-1K</td><td class="win">2c Timing Clean</td></tr>
+        <tr><td><code>rtl/semantage_tage_3ghz_s3.sv</code></td><td><code>semantage_tage_3ghz_s3</code></td><td>单份 37-Bank TAGE + Path B 异步 SPE + 2-Taken 仲裁</td><td class="win">3c Timing Clean</td></tr>
+        <tr><td><code>rtl/semantage_lookahead_ftq.sv</code></td><td><code>semantage_lookahead_ftq</code></td><td>64 项超前 FTQ + Slot 级块内局部回滚</td><td class="win">Static Lint Pass</td></tr>
+        <tr><td><code>rtl/semantage_shadow_prefetcher.sv</code></td><td><code>semantage_shadow_prefetcher</code></td><td>10.22 KiB Macro-Twig 影子预取器（Hop 1–2 ITLB 门控）</td><td class="win">Static Lint Pass</td></tr>
+        <tr><td><code>rtl/semantage_fe_3ghz_top.sv</code></td><td><code>semantage_fe_3ghz_top</code></td><td>3.0 GHz 多级前端顶层集成 IP</td><td class="win">0 Port Errors</td></tr>
+        <tr><td><code>constraints/semantage_fe_3ghz.sdc</code></td><td>SDC Constraints</td><td>333 ps 主时钟、关键路径分组、影子训练 2c 松弛</td><td class="win">N5/N3 Ready</td></tr>
+        <tr><td><code>tb/tb_semantage_fe_3ghz.sv</code></td><td><code>tb_semantage_fe_3ghz</code></td><td>6 跳链训练、局部回滚与 ITLB/L1I 门控持续断言</td><td class="win">VCS / Verilator</td></tr>
+      </tbody>
+    </table>
+  </section>
+
+  <footer>SEMANTAGE-MTP-192 3.0 GHz Frontend Architecture · MTP-BPU RV64 Deployment Track</footer>
+</div>
+
+<script>
+const details = {
+  pcgen: {
+    title: "Next-PC 生成器与多级覆盖仲裁",
+    file: "rtl/semantage_fe_3ghz_top.sv",
+    desc: "维护单周期取指 PC 与 64-bit 路径历史，按严格优先级处理多级覆盖与后端重定向。",
+    bullets: [
+      "<strong>严格优先级</strong>：<code>Backend Redirect &gt; S3 Override &gt; S2 Override &gt; S1 uFTB</code>。",
+      "<strong>零气泡前冲</strong>：稳态下直接采纳 S1 uFTB 的 <code>next_pc</code>，每周期向前推进一个多 Taken 宏观块。",
+      "<strong>即时重锚</strong>：任何覆盖或重定向脉冲都会同步复位并重锚 Shadow Prefetcher 的游走起点。"
+    ]
+  },
+  s1: {
+    title: "S1: uFTB-256 零气泡微分支目标缓冲",
+    file: "rtl/semantage_uftb_s1.sv",
+    desc: "面向 3.0 GHz 单周期（< 240 ps）闭合设计的纯寄存器阵列微 FTB，负责维持每周期一个宏观块的零气泡前冲流。",
+    bullets: [
+      "<strong>物理结构</strong>：64 sets × 4 ways FF/RegFile 阵列（256 项），无 SRAM 读取延迟。",
+      "<strong>多出口目标槽</strong>：每项保存 4 个按 <code>dir_mask</code> 索引的出口槽，根治 2-Taken 宏观块多路径伪目标失配（Target 冲刷骤降 79%–90%）。",
+      "<strong>实测表现</strong>：SPEC06 命中率 84.11%（perlbench）/ 86.70%（gcc），零气泡精确预测占比 66.7%–69.7%。"
+    ]
+  },
+  s2: {
+    title: "S2: MainFTB-4K + RAS-32 + ITTAGE-1K",
+    file: "rtl/semantage_main_ftb_s2.sv",
+    desc: "2 周期容量与目标覆盖级，消除 uFTB 容量缺失并提供精确的返回地址与间接跳转目标。",
+    bullets: [
+      "<strong>3.0 GHz 双 Bank 1RW SRAM</strong>：通过 <code>semantage_sram_2bank_1rw</code> 拆分为半深子 Bank（tAA < 160 ps），配 8 项写合并缓冲消除端口冲突。",
+      "<strong>8 项检查点 RAS-32</strong>：32 项硬件返回地址栈，误预测 1 周期恢复栈指针，返回目标 MPKI 仅 0.0119。",
+      "<strong>快速出口转发</strong>：命中的 4 路出口槽直接前递给 S3，供 SEMANTAGE+SPE 改判方向后零开销重选目标 PC。"
+    ]
+  },
+  s3: {
+    title: "S3: 单份 37-Bank SEMANTAGE-MTP + Path B 异步 SPE",
+    file: "rtl/semantage_tage_3ghz_s3.sv",
+    desc: "3 周期高精度方向覆盖核，将 4 个条件分支槽合并进单份宽字 SRAM，彻底解决 4× 复制面积爆炸问题。",
+    bullets: [
+      "<strong>单份 4-Slot 宽字阵列</strong>：179.442 KiB 单份 TAGE 核心，单次读出整个宏观块 4 个分支槽的 3-bit 计数器。",
+      "<strong>Path B 异步 SPE</strong>：集成 <code>u_ppu</code>、<code>u_crcu</code>（含 <code>RET-&gt;a0</code> 污染注入）与 <code>u_iffu</code>，在 <code>ppu_lag=3</code> 解耦下 IPC 损失仅 0.02%–0.03%。",
+      "<strong>At-Least 2-Taken 封块</strong>：在 S2->S3 级完成树形优先编码 + 3 项 SPE 融合 + 第 2 个 Taken 自动封块。"
+    ]
+  },
+  ftq: {
+    title: "64 项超前 FTQ（支持块内局部回滚）",
+    file: "rtl/semantage_lookahead_ftq.sv",
+    desc: "前端预测流与 I-Cache 取指流之间的弹性解耦队列，保存多段宏观块轨迹描述符。",
+    bullets: [
+      "<strong>原地覆盖</strong>：S1 分配入队，S2/S3 覆盖时原地更新对应表项并仅冲刷其后的年轻推测项。",
+      "<strong>Slot 级块内局部回滚</strong>：当后端发现宏观块内第 <code>k &gt; 0</code> 个条件分支误预测时，保留 <code>0..k-1</code> 前置有效指令并原地裁剪 <code>seal_slot</code>，在 6.025B 指令上保住了 8,867 万条有效指令。",
+      "<strong>高吞吐派发</strong>：为 32 KiB L1I 与预译码器持续供给宏观块取指请求。"
+    ]
+  },
+  shadow: {
+    title: "门控 Macro-Twig 影子预取器",
+    file: "rtl/semantage_shadow_prefetcher.sv",
+    desc: "复用 10.219 KiB Route-B 宏观块拓扑图，在关键路径外独立运行的 1-hop/cycle 超前预取引擎。",
+    bullets: [
+      "<strong>超前深度</strong>：平均自主游走 5.00–5.26 跳（~58–59 条指令，约 7–10 个时钟周期），足以藏住 L2I 与 ITLB 延迟。",
+      "<strong>ITLB 严格门控</strong>：仅 Hop 1–2 Direct 路径置位 <code>pf_itlb=1</code>；Hop 3 仅 L1I+L2I；Hop 4–8 及 Fork 备选仅 L2I，彻底避免 64 项 L1 ITLB 颠簸。",
+      "<strong>零阻塞重锚</strong>：任何 S2/S3 覆盖或后端重定向发生时立即中止旧游走并在新 PC 上重锚。"
+    ]
+  },
+  mem: {
+    title: "指令存储层次与 Path B 预译码反馈",
+    file: "constraints/semantage_fe_3ghz.sdc",
+    desc: "32 KiB 4w L1I + 256 KiB 8w L2I + 64-entry 4w ITLB，配合 3 宏观块延迟的 Pre-Decode 异步向 SPE 馈送寄存器血缘元数据。",
+    bullets: [
+      "<strong>零后端值前递</strong>：SPE 仅依赖预译码/译码期的寄存器编号、指令类型与 SLT 标志，无需任何执行级 ALU/Load 旁路回连。",
+      "<strong>SDC 约束完备</strong>：<code>333 ps</code> 主时钟、<code>25 ps</code> setup 余量、3 组关键路径加权与影子训练表 2 周期多周期松弛。"
+    ]
+  }
+};
+
+document.querySelectorAll(".node").forEach(el => {
+  el.addEventListener("click", () => {
+    document.querySelectorAll(".node").forEach(n => n.classList.remove("active"));
+    el.classList.add("active");
+    const d = details[el.dataset.id];
+    document.getElementById("ins-title").textContent = d.title;
+    document.getElementById("ins-file").textContent = d.file;
+    document.getElementById("ins-desc").textContent = d.desc;
+    document.getElementById("ins-list").innerHTML = d.bullets.map(b => `<li>${b}</li>`).join("");
+  });
+});
+
+const scenarios = {
+  hit: {
+    desc: "理想高频稳态（占 ~67%–70% 宏观块）：S1 uFTB 预测的方向与目标均与 S2/S3 一致，PC 连续每周期前冲 1 个宏观块，零流水线气泡。",
+    rows: [
+      ["宏观块 B0", ["S1 Hit","c-s1"], ["S2 OK","c-s2"], ["S3 OK","c-s3"], ["FTQ→IF","c-keep"], ["—","c-empty"], ["—","c-empty"], ["—","c-empty"]],
+      ["宏观块 B1", ["—","c-empty"], ["S1 Hit","c-s1"], ["S2 OK","c-s2"], ["S3 OK","c-s3"], ["FTQ→IF","c-keep"], ["—","c-empty"], ["—","c-empty"]],
+      ["宏观块 B2", ["—","c-empty"], ["—","c-empty"], ["S1 Hit","c-s1"], ["S2 OK","c-s2"], ["S3 OK","c-s3"], ["FTQ→IF","c-keep"], ["—","c-empty"]]
+    ]
+  },
+  s2ov: {
+    desc: "uFTB 缺失或目标过期（占 ~12%–15% 宏观块）：S2 MainFTB/RAS 在第 2 周期发现偏差，冲刷 1 个刚入队的错误 S1 块（仅 1 周期气泡），随后立即沿正确目标恢复前冲。",
+    rows: [
+      ["宏观块 B0", ["S1 Miss","c-s1"], ["S2 OV!","c-s2"], ["S3 OK","c-s3"], ["FTQ→IF","c-keep"], ["—","c-empty"], ["—","c-empty"], ["—","c-empty"]],
+      ["错误块 B1'", ["—","c-empty"], ["S1 (错)","c-bub"], ["Squash","c-bub"], ["—","c-empty"], ["—","c-empty"], ["—","c-empty"], ["—","c-empty"]],
+      ["正确块 B1", ["—","c-empty"], ["—","c-empty"], ["S1 Hit","c-s1"], ["S2 OK","c-s2"], ["S3 OK","c-s3"], ["FTQ→IF","c-keep"], ["—","c-empty"]]
+    ]
+  },
+  s3ov: {
+    desc: "复杂分支方向纠偏：S3 单份 37-Bank TAGE + Path B 异步 SPE 在第 3 周期翻转了 S2 的方向预测，冲刷 2 个年轻推测块（+2c 气泡），但避免了一次 14c 后端全流水线冲刷！",
+    rows: [
+      ["宏观块 B0", ["S1 Hit","c-s1"], ["S2 Hit","c-s2"], ["S3 OV!","c-s3"], ["FTQ→IF","c-keep"], ["—","c-empty"], ["—","c-empty"], ["—","c-empty"]],
+      ["错误块 B1'/B2'", ["—","c-empty"], ["S1 (错)","c-bub"], ["S2/S1(错)","c-bub"], ["Squash","c-bub"], ["—","c-empty"], ["—","c-empty"], ["—","c-empty"]],
+      ["正确块 B1", ["—","c-empty"], ["—","c-empty"], ["—","c-empty"], ["S1 Hit","c-s1"], ["S2 OK","c-s2"], ["S3 OK","c-s3"], ["FTQ→IF","c-keep"]]
+    ]
+  },
+  partial: {
+    desc: "超前 FTQ 块内局部回滚：后端发现宏观块 B0 中第 2 个条件分支槽 (slot=2) 误预测。超前 FTQ 原地保留 slot 0..1 的有效指令不重取，仅从 slot 2 的真实目标 PC 重启！",
+    rows: [
+      ["B0 Slot 0..1", ["IF/Dec","c-keep"], ["Rename","c-keep"], ["Exec","c-keep"], ["保留提交!","c-keep"], ["—","c-empty"], ["—","c-empty"], ["—","c-empty"]],
+      ["B0 Slot 2..3", ["IF/Dec","c-s1"], ["Rename","c-s2"], ["Misp!","c-bub"], ["Partial Flush","c-bub"], ["—","c-empty"], ["—","c-empty"], ["—","c-empty"]],
+      ["新路径 PC*", ["—","c-empty"], ["—","c-empty"], ["—","c-empty"], ["Restart S1","c-s1"], ["S2 OK","c-s2"], ["S3 OK","c-s3"], ["FTQ→IF","c-keep"]]
+    ]
+  }
+};
+
+function showScenario(key, btn) {
+  if (btn) {
+    document.querySelectorAll(".tab-btn").forEach(b => b.classList.remove("active"));
+    btn.classList.add("active");
+  }
+  const sc = scenarios[key];
+  document.getElementById("sc-desc").textContent = sc.desc;
+  let html = `<div class="timeline-grid"><div class="tl-hdr">周期 / 指令流</div>`;
+  for (let c = 1; c <= 7; c++) html += `<div class="tl-hdr">T${c}</div>`;
+  sc.rows.forEach(r => {
+    html += `<div class="tl-row-lbl">${r[0]}</div>`;
+    for (let i = 1; i <= 7; i++) {
+      html += `<div class="tl-cell ${r[i][1]}">${r[i][0]}</div>`;
+    }
+  });
+  html += `</div>`;
+  document.getElementById("timeline-box").innerHTML = html;
+}
+showScenario("hit");
+</script>
+</body>
+</html>
