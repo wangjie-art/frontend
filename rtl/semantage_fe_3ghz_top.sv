@@ -66,6 +66,10 @@ module semantage_fe_3ghz_top
 
   logic [63:0]             ras_top_pc;
   logic [RAS_PTR_BITS-1:0] ras_sp;
+  logic                    ras_ret_taint_vld;
+  logic [8:0]              ras_ret_taint_fp;
+  logic [63:0]             ras_crcu_hist;
+  logic [CKPT_BITS-1:0]    s0_ckpt_id;
 
   logic [FTQ_PTR_BITS-1:0] s1_ftq_idx;
   logic [FTQ_PTR_BITS-1:0] s2_ftq_idx_q;
@@ -129,7 +133,37 @@ module semantage_fe_3ghz_top
   );
 
   // ---------------------------------------------------------------------------
-  // 3. Stage S2: MainFTB-4K + Speculative RAS-32 + ITTAGE-1K (2-Cycle)
+  // 2b. Unified Speculative NOS RAS-32 + CRCU (Zero Duplicate Call-Stack)
+  //     - Feeds zero-bubble ras_top_pc to S1 uFTB and S2 MainFTB
+  //     - Feeds exact ras_crcu_hist + RET->a0 taint to S3 SEMANTAGE & PPU
+  //     - Checkpoints on exact S0 s0_ckpt_id (fixing S3-delayed ckpt skew)
+  // ---------------------------------------------------------------------------
+  semantage_ras_crcu u_ras_crcu (
+    .clk               (clk),
+    .rst_n             (rst_n),
+    .dec_valid_i       (dec_info_i.valid),
+    .is_call_i         (dec_info_i.is_call),
+    .is_ret_i          (dec_info_i.is_ret),
+    .br_pc_i           (dec_info_i.pc),
+    .ret_pc_i          (dec_info_i.ret_pc),
+    .ckpt_alloc_i      (s0_valid),
+    .ckpt_alloc_id_i   (s0_ckpt_id),
+    .ckpt_recover_i    (be_redirect),
+    .ckpt_recover_id_i (commit_i.ckpt_id),
+    .commit_valid_i    (commit_i.valid),
+    .commit_is_call_i  (1'b0),
+    .commit_is_ret_i   (commit_i.ends_ret),
+    .commit_br_pc_i    (commit_i.start_pc),
+    .commit_ret_pc_i   (commit_i.actual_next_pc),
+    .ras_top_pc_o      (ras_top_pc),
+    .ras_sp_o          (ras_sp),
+    .ret_taint_valid_o (ras_ret_taint_vld),
+    .ret_taint_fp_o    (ras_ret_taint_fp),
+    .ras_hist_o        (ras_crcu_hist)
+  );
+
+  // ---------------------------------------------------------------------------
+  // 3. Stage S2: MainFTB-4K + ITTAGE-1K (2-Cycle, consumes unified RAS TOS)
   // ---------------------------------------------------------------------------
   semantage_main_ftb_s2 u_main_ftb_s2 (
     .clk               (clk),
@@ -138,15 +172,7 @@ module semantage_fe_3ghz_top
     .req_pc_i          (pc_q),
     .path_hist_i       (path_hist_q),
     .s1_uftb_resp_i    (s1_uftb_resp),
-    .ras_push_i        (dec_info_i.valid && dec_info_i.is_call),
-    .ras_push_pc_i     (dec_info_i.ret_pc),
-    .ras_pop_i         (dec_info_i.valid && dec_info_i.is_ret),
-    .ckpt_save_i       (s0_valid),
-    .ckpt_save_id_i    (s3_tage_resp.ckpt_id),
-    .ckpt_restore_i    (be_redirect),
-    .ckpt_restore_id_i (commit_i.ckpt_id),
-    .ras_top_pc_o      (ras_top_pc),
-    .ras_sp_o          (ras_sp),
+    .ras_top_pc_i      (ras_top_pc),
     .resp_o            (s2_mftb_resp),
     .commit_i          (commit_i)
   );
@@ -155,17 +181,21 @@ module semantage_fe_3ghz_top
   // 4. Stage S3: Single-Copy 37-Bank SEMANTAGE-MTP + Path B Async SPE (3-Cycle)
   // ---------------------------------------------------------------------------
   semantage_tage_3ghz_s3 u_tage_s3 (
-    .clk             (clk),
-    .rst_n           (rst_n),
-    .req_valid_i     (s0_valid),
-    .req_start_pc_i  (pc_q),
-    .slot_rs1_i      (predec_slot_rs1_i),
-    .slot_rs2_i      (predec_slot_rs2_i),
-    .slot_rs2_zero_i (predec_slot_rs2_zero_i),
-    .dec_info_i      (dec_info_i),
-    .s2_mftb_resp_i  (s2_mftb_resp),
-    .resp_o          (s3_tage_resp),
-    .commit_i        (commit_i)
+    .clk                   (clk),
+    .rst_n                 (rst_n),
+    .req_valid_i           (s0_valid),
+    .req_start_pc_i        (pc_q),
+    .slot_rs1_i            (predec_slot_rs1_i),
+    .slot_rs2_i            (predec_slot_rs2_i),
+    .slot_rs2_zero_i       (predec_slot_rs2_zero_i),
+    .dec_info_i            (dec_info_i),
+    .ras_ret_taint_valid_i (ras_ret_taint_vld),
+    .ras_ret_taint_fp_i    (ras_ret_taint_fp),
+    .ras_crcu_hist_i       (ras_crcu_hist),
+    .s0_ckpt_id_o          (s0_ckpt_id),
+    .s2_mftb_resp_i        (s2_mftb_resp),
+    .resp_o                (s3_tage_resp),
+    .commit_i              (commit_i)
   );
 
   // ---------------------------------------------------------------------------

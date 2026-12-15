@@ -33,6 +33,12 @@ module semantage_tage_3ghz_s3
   // Path B Decoupled Pre-Decode Metadata (arriving with ppu_lag=3 macro-blocks)
   input  decode_info_t          dec_info_i,
 
+  // Unified NOS RAS + CRCU Inputs (zero duplicate call-stack state)
+  input  logic                  ras_ret_taint_valid_i,
+  input  logic [8:0]            ras_ret_taint_fp_i,
+  input  logic [63:0]           ras_crcu_hist_i,
+  output logic [CKPT_BITS-1:0]  s0_ckpt_id_o,
+
   // S2 MainFTB Response (for S3 target mux & S3-vs-S2 override check)
   input  mftb_resp_t            s2_mftb_resp_i,
 
@@ -51,6 +57,8 @@ module semantage_tage_3ghz_s3
   logic [63:0]            ghist_ckpt [0:(1<<CKPT_BITS)-1];
   logic [26:0]            phist_ckpt [0:(1<<CKPT_BITS)-1];
   logic [CKPT_BITS-1:0]   ckpt_alloc_q;
+
+  assign s0_ckpt_id_o = ckpt_alloc_q;
 
   always_ff @(posedge clk or negedge rst_n) begin
     if (!rst_n) begin
@@ -74,21 +82,21 @@ module semantage_tage_3ghz_s3
   end
 
   // ---------------------------------------------------------------------------
-  // 2. Path B Async Semantic Provenance Engine (PPU + CRCU + IFFU)
+  // 2. Path B Async Semantic Provenance Engine (PPU + IFFU; CRCU unified w/ RAS)
   //    Operates off-critical-path on decoupled decode_info_i (ppu_lag=3)
   // ---------------------------------------------------------------------------
   logic [63:0] ppu_sem_feat_s0;
   logic [63:0] crcu_ras_hist_s0;
   logic [55:0] iffu_flow_hist_s0;
-  logic        crcu_ret_taint_vld;
-  logic [8:0]  crcu_ret_taint_fp;
+
+  assign crcu_ras_hist_s0 = ras_crcu_hist_i;
 
   semantage_ppu u_ppu (
     .clk               (clk),
     .rst_n             (rst_n),
     .dec_i             (dec_info_i),
-    .ret_taint_valid_i (crcu_ret_taint_vld),
-    .ret_taint_fp_i    (crcu_ret_taint_fp),
+    .ret_taint_valid_i (ras_ret_taint_valid_i),
+    .ret_taint_fp_i    (ras_ret_taint_fp_i),
     .br_rs1_i          (slot_rs1_i[0]),
     .br_rs2_i          (slot_rs2_i[0]),
     .br_rs2_is_zero_i  (slot_rs2_zero_i[0]),
@@ -98,23 +106,6 @@ module semantage_tage_3ghz_s3
     .ckpt_recover_i    (commit_i.valid && commit_i.mispredict),
     .ckpt_recover_id_i (commit_i.ckpt_id),
     .semantic_feat_o   (ppu_sem_feat_s0)
-  );
-
-  semantage_crcu u_crcu (
-    .clk               (clk),
-    .rst_n             (rst_n),
-    .dec_valid_i       (dec_info_i.valid),
-    .is_call_i         (dec_info_i.is_call),
-    .is_ret_i          (dec_info_i.is_ret),
-    .br_pc_i           (dec_info_i.pc),
-    .ret_pc_i          (dec_info_i.ret_pc),
-    .ckpt_alloc_i      (req_valid_i),
-    .ckpt_alloc_id_i   (ckpt_alloc_q),
-    .ckpt_recover_i    (commit_i.valid && commit_i.mispredict),
-    .ckpt_recover_id_i (commit_i.ckpt_id),
-    .ret_taint_valid_o (crcu_ret_taint_vld),
-    .ret_taint_fp_o    (crcu_ret_taint_fp),
-    .ras_hist_o        (crcu_ras_hist_s0)
   );
 
   semantage_iffu u_iffu (

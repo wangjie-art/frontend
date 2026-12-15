@@ -28,16 +28,8 @@ module semantage_main_ftb_s2
   // S1 uFTB Response (for S2-vs-S1 override detection in S1->S2)
   input  uftb_resp_t            s1_uftb_resp_i,
 
-  // Speculative RAS Call/Ret & Checkpoint Interface
-  input  logic                  ras_push_i,
-  input  logic [63:0]           ras_push_pc_i,
-  input  logic                  ras_pop_i,
-  input  logic                  ckpt_save_i,
-  input  logic [CKPT_BITS-1:0]  ckpt_save_id_i,
-  input  logic                  ckpt_restore_i,
-  input  logic [CKPT_BITS-1:0]  ckpt_restore_id_i,
-  output logic [63:0]           ras_top_pc_o,
-  output logic [RAS_PTR_BITS-1:0] ras_sp_o,
+  // Unified Speculative NOS RAS-32 Top-of-Stack Input (from semantage_ras_crcu)
+  input  logic [63:0]           ras_top_pc_i,
 
   // S2 Output Response
   output mftb_resp_t            resp_o,
@@ -67,38 +59,6 @@ module semantage_main_ftb_s2
 
   localparam int unsigned MFTB_WAY_W = $bits(mftb_way_t);
   localparam int unsigned ITTG_WAY_W = $bits(ittg_way_t);
-
-  // ---------------------------------------------------------------------------
-  // 1. Speculative RAS-32 with 8-Entry Checkpoint Pointer Stack
-  // ---------------------------------------------------------------------------
-  logic [63:0]             ras_mem [0:RAS_DEPTH-1];
-  logic [RAS_PTR_BITS-1:0] ras_sp_q;
-  logic [RAS_PTR_BITS-1:0] ras_sp_ckpt [0:(1<<CKPT_BITS)-1];
-
-  assign ras_top_pc_o = ras_mem[ras_sp_q];
-  assign ras_sp_o     = ras_sp_q;
-
-  always_ff @(posedge clk or negedge rst_n) begin
-    if (!rst_n) begin
-      ras_sp_q <= '0;
-      for (int unsigned i = 0; i < RAS_DEPTH; i++) ras_mem[i] <= 64'd0;
-      for (int unsigned c = 0; c < (1<<CKPT_BITS); c++) ras_sp_ckpt[c] <= '0;
-    end else begin
-      if (ckpt_save_i) begin
-        ras_sp_ckpt[ckpt_save_id_i] <= ras_sp_q;
-      end
-      if (ckpt_restore_i) begin
-        ras_sp_q <= ras_sp_ckpt[ckpt_restore_id_i];
-      end else if (ras_push_i) begin
-        logic [RAS_PTR_BITS-1:0] next_sp;
-        next_sp = ras_sp_q + 5'd1;
-        ras_sp_q         <= next_sp;
-        ras_mem[next_sp] <= ras_push_pc_i;
-      end else if (ras_pop_i) begin
-        ras_sp_q <= ras_sp_q - 5'd1;
-      end
-    end
-  end
 
   // ---------------------------------------------------------------------------
   // 2. MainFTB-4K (4 Ways x 1024-Entry 2-Bank 1RW SRAM with WCB-8)
@@ -234,7 +194,7 @@ module semantage_main_ftb_s2
       s1_pc_q      <= req_pc_i;
       s1_mtag_q    <= s0_mtag;
       s1_itag_q    <= s0_itag;
-      s1_ras_top_q <= ras_top_pc_o;
+      s1_ras_top_q <= ras_top_pc_i;
     end
   end
 

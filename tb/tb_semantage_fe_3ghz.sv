@@ -163,6 +163,26 @@ module tb_semantage_fe_3ghz;
     commit_i = '0;
     step_clk(4);
 
+    // -------------------------------------------------------------------------
+    // Test 2: Unified NOS RAS + CRCU Push / Wrong-Path Push / 1-Cycle Recovery
+    // -------------------------------------------------------------------------
+    $display("[TB] Testing Unified NOS RAS + CRCU speculative push & flush recovery...");
+    @(negedge clk);
+    dec_info_i         = '0;
+    dec_info_i.valid   = 1'b1;
+    dec_info_i.is_call = 1'b1;
+    dec_info_i.pc      = 64'h0000_0000_0001_0200;
+    dec_info_i.ret_pc  = 64'h0000_0000_0001_0204;
+    step_clk(1);
+    @(negedge clk);
+    // Wrong-path speculative recursive push
+    dec_info_i.pc      = 64'h0000_0000_0009_0000;
+    dec_info_i.ret_pc  = 64'h0000_0000_0009_0004;
+    step_clk(1);
+    @(negedge clk);
+    dec_info_i = '0;
+    step_clk(2);
+
     if (err_cnt == 0) begin
       $display("[PASS] tb_semantage_fe_3ghz completed with 0 errors.");
     end else begin

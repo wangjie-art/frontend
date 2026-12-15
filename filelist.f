@@ -26,6 +26,7 @@ rtl/semantage_mtp_arbiter.sv
 rtl/semantage_mtp_top.sv
 
 // 4. Production 3.0 GHz Multi-Level Frontend + Lookahead FTQ + Shadow Prefetcher
+rtl/semantage_ras_crcu.sv
 rtl/semantage_uftb_s1.sv
 rtl/semantage_main_ftb_s2.sv
 rtl/semantage_tage_3ghz_s3.sv
