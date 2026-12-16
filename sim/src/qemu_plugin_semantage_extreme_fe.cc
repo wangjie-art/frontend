@@ -587,6 +587,116 @@ struct FtbTableT {
 };
 
 // ============================================================================
+
+// ============================================================================
+// 3.500 KiB Single-Cycle S1 Mini-TAGE (2 Tagged Banks x 512 entries x 6 slots)
+// Total SRAM: 2 * 512 * (9b tag + 6*3b ctr + 1b u) = 28,672 bits = 3.500 KiB
+// Runs strictly in parallel with uFTB-512 in S1 (<= 220 ps @ 3.0 GHz N4/N5).
+// ============================================================================
+struct S1MiniTage {
+    static constexpr size_t SETS = 512;
+    struct Entry {
+        bool     valid = false;
+        uint16_t tag = 0;        // 9-bit tag
+        uint8_t  u = 0;          // 1-bit usefulness
+        uint8_t  ctr[6] = {3,3,3,3,3,3}; // 3-bit saturating counter [0..7], >=4 taken
+    };
+    std::array<Entry, SETS> t1, t2; // T1: L=10b GHR, T2: L=28b GHR
+    uint64_t ghr = 0;
+
+    static inline void hash_t1(uint64_t pc, uint64_t g, uint32_t &idx, uint16_t &tag) {
+        uint64_t g10 = g & 0x3FFULL;
+        uint64_t h = mix64((pc >> 1) ^ (g10 << 13) ^ (g10 << 3));
+        idx = (uint32_t)(h & (SETS - 1));
+        tag = (uint16_t)((h >> 9) & 0x1FFU);
+    }
+    static inline void hash_t2(uint64_t pc, uint64_t g, uint32_t &idx, uint16_t &tag) {
+        uint64_t g28 = g & 0xFFFFFFFULL;
+        uint64_t h = mix64((pc >> 1) ^ (g28 << 7) ^ (g28 >> 9) ^ 0x9e3779b97f4a7c15ULL);
+        idx = (uint32_t)(h & (SETS - 1));
+        tag = (uint16_t)((h >> 9) & 0x1FFU);
+    }
+
+    // Returns provider: 2=T2, 1=T1, 0=Base(uFTB)
+    int predict(uint64_t pc, uint8_t base_dm, uint8_t &out_dm, uint8_t &alt_dm) const {
+        uint32_t i1, i2; uint16_t g1, g2;
+        hash_t1(pc, ghr, i1, g1);
+        hash_t2(pc, ghr, i2, g2);
+        bool h1 = t1[i1].valid && t1[i1].tag == g1;
+        bool h2 = t2[i2].valid && t2[i2].tag == g2;
+
+        auto read_dm = [](const Entry &e) -> uint8_t {
+            uint8_t dm = 0;
+            for (int s = 0; s < 6; ++s) if (e.ctr[s] >= 4) dm |= (uint8_t)(1U << s);
+            return dm;
+        };
+
+        if (h2) {
+            out_dm = read_dm(t2[i2]);
+            alt_dm = h1 ? read_dm(t1[i1]) : base_dm;
+            return 2;
+        }
+        if (h1) {
+            out_dm = read_dm(t1[i1]);
+            alt_dm = base_dm;
+            return 1;
+        }
+        out_dm = base_dm;
+        alt_dm = base_dm;
+        return 0;
+    }
+
+    void update(uint64_t pc, uint8_t n_cond, uint8_t actual_dm, uint8_t base_dm) {
+        if (n_cond == 0) return;
+        uint8_t mask = (uint8_t)((1U << n_cond) - 1U);
+        uint8_t pred_dm = 0, alt_dm = 0;
+        int prov = predict(pc, base_dm, pred_dm, alt_dm);
+        bool ok = ((pred_dm & mask) == (actual_dm & mask));
+        bool alt_diff = ((pred_dm & mask) != (alt_dm & mask));
+
+        uint32_t i1, i2; uint16_t g1, g2;
+        hash_t1(pc, ghr, i1, g1);
+        hash_t2(pc, ghr, i2, g2);
+
+        auto upd_entry = [&](Entry &e) {
+            for (int s = 0; s < n_cond; ++s) {
+                bool tk = ((actual_dm >> s) & 1U) != 0;
+                if (tk) { if (e.ctr[s] < 7) e.ctr[s]++; }
+                else    { if (e.ctr[s] > 0) e.ctr[s]--; }
+            }
+            if (alt_diff) e.u = ok ? 1 : 0;
+        };
+
+        auto alloc_entry = [&](Entry &e, uint16_t tag) {
+            if (!e.valid || e.u == 0) {
+                e.valid = true; e.tag = tag; e.u = 0;
+                for (int s = 0; s < 6; ++s) {
+                    bool tk = (s < n_cond) ? (((actual_dm >> s) & 1U) != 0) : false;
+                    e.ctr[s] = tk ? 4 : 3;
+                }
+                return true;
+            }
+            e.u = 0;
+            return false;
+        };
+
+        if (prov == 2) upd_entry(t2[i2]);
+        else if (prov == 1) upd_entry(t1[i1]);
+
+        if (!ok) {
+            if (prov == 0) {
+                if (!alloc_entry(t1[i1], g1)) alloc_entry(t2[i2], g2);
+            } else if (prov == 1) {
+                alloc_entry(t2[i2], g2);
+            }
+        }
+        // Shift global history by each conditional branch in the macro-block
+        for (int s = 0; s < n_cond; ++s) {
+            ghr = (ghr << 1) | ((actual_dm >> s) & 1ULL);
+        }
+    }
+};
+
 // Per-Rung Metric Accumulator
 // ============================================================================
 struct RungStats {
@@ -633,6 +743,7 @@ struct Framer {
     SemanticIttage4K          sittg4k;   // 4096-entry Semantic-ITTAGE-4K
     TraceCache512             tc512;     // 512-entry Decoded Trace Cache
     Mem32K                    mem32_3g;  // 32KiB 4w 1-Bank L1I + 256K L2I + 64e ITLB
+    S1MiniTage                s1_mtage;  // 3.5 KiB Single-Cycle S1 Mini-TAGE (for 3G+)
 
     std::array<uint64_t, 32> ras = {};
     uint32_t ras_sp = 0;
@@ -673,9 +784,19 @@ struct Framer {
     uint64_t g3_s3_ov_1c_blks = 0, g3_s3_ov_2c_blks = 0;
     uint64_t g3_tc_hit_flushes = 0;
 
+    // 3G+ (with 3.5 KiB S1 Mini-TAGE) ASB FSM state & telemetry
+    uint8_t  asb_p_fb_rem = 0;
+    uint64_t asb_p_armed_blks = 0, asb_p_fb_blks = 0;
+    uint64_t g3p_mtage_hit_blks = 0, g3p_s2_ov_blks = 0;
+    uint64_t g3p_s3_ov_1c_blks = 0, g3p_s3_ov_2c_blks = 0;
+    uint64_t g3p_tc_hit_flushes = 0;
+    int      s1_mtage_prov_snap = 0;
+    uint8_t  s1_mtage_dm_snap = 0;
+
     // Rung stats
     RungStats st_base;    // Rung 0 (2T), Rung 1 (3T), Rung 2 (4T)
-    RungStats st_3g;      // MTP-3T-TC-3G (3.0 GHz Compromise on f3t)
+    RungStats st_3g;      // MTP-3T-TC-3G (without S1 Mini-TAGE)
+    RungStats st_3gp;     // MTP-3T-TC-3G+ (+3.5 KiB S1 Mini-TAGE)
     RungStats st_r3;      // 4T + Strong S1 / Ahead-S3 (0 bubbles)
     RungStats st_r4;      // 4T + Strong S1/Ahead-S3 + Semantic-ITTAGE-8K + FTB-16K + RET-fix
     RungStats st_r5;      // Rung 4 + Trace Cache (1024-trace) on 32K L1I
@@ -710,6 +831,9 @@ struct Framer {
         if constexpr (ENABLE_3G) {
             s1_512_e = uftb512.lookup(spc);
             s2_8k_e  = mftb8k.lookup(spc);
+            uint8_t base_dm = s1_512_e ? s1_512_e->dom_mask : 0;
+            uint8_t alt_dm = 0;
+            s1_mtage_prov_snap = s1_mtage.predict(spc, base_dm, s1_mtage_dm_snap, alt_dm);
         }
 
         // Prefetching for base 32K hierarchy
@@ -877,6 +1001,50 @@ struct Framer {
             if (be_flush || g3_s3_ov || g3_s2_ov) asb_fb_rem = 2;
             else if (asb_fb_rem > 0) asb_fb_rem--;
 
+            // --- Evaluate 3G+: MTP-3T-TC-3G + 3.5 KiB Single-Cycle S1 Mini-TAGE ---
+            uint8_t cmask = (n_cond > 0) ? (uint8_t)((1U << n_cond) - 1U) : 0;
+            uint8_t gp_s1_dm = (s1_mtage_prov_snap > 0) ? (s1_mtage_dm_snap & cmask) : g3_s1_dm;
+            uint64_t gp_s1_tgt = start_pc + 24;
+            if (s1_512_e) { bool ir=false, ii=false; s1_512_e->lookup_exit(gp_s1_dm, gp_s1_tgt, ir, ii); if (ir) gp_s1_tgt = last_ret_ras_pred; }
+
+            // S2 MainFTB-8K preserves S1 Mini-TAGE direction if T1/T2 hit (only overrides structure/target or when T1/T2 missed)
+            uint8_t gp_s2_dm = (s1_mtage_prov_snap > 0) ? (s1_mtage_dm_snap & cmask) : g3_s2_dm;
+            uint64_t gp_s2_tgt = start_pc + 24;
+            if (s2_8k_e) { bool ir=false, ii=false; s2_8k_e->lookup_exit(gp_s2_dm, gp_s2_tgt, ir, ii); if (ir) gp_s2_tgt = last_ret_ras_pred; }
+
+            bool gp_s2_ov = (s2_8k_e != nullptr) && (!s1_512_e || gp_s2_dm != gp_s1_dm || gp_s2_tgt != gp_s1_tgt);
+            uint8_t  gp_a2_dm  = gp_s2_ov ? gp_s2_dm  : gp_s1_dm;
+            uint64_t gp_a2_tgt = gp_s2_ov ? gp_s2_tgt : gp_s1_tgt;
+
+            bool gp_s3_ov = (n_cond > 0 && s4_dm != gp_a2_dm) || (g3_tgt != gp_a2_tgt);
+
+            bool armed_p = (asb_p_fb_rem == 0);
+            if (armed_p) asb_p_armed_blks++; else asb_p_fb_blks++;
+            if (s1_mtage_prov_snap > 0) g3p_mtage_hit_blks++;
+
+            st_3gp.blocks++; st_3gp.insns += insns; st_3gp.unique_lines_sum += n_unique_lines;
+            if (gp_s3_ov) {
+                if (armed_p) { st_3gp.bub_s3 += 1; g3p_s3_ov_1c_blks++; }
+                else         { st_3gp.bub_s3 += 2; g3p_s3_ov_2c_blks++; }
+            } else if (gp_s2_ov) {
+                st_3gp.bub_s2 += 1; g3p_s2_ov_blks++;
+            }
+            if (!dir_ok) st_3gp.be_flush_cond++; else if (!g3_tgt_ok) st_3gp.be_flush_tgt++;
+            if (ends_ret) { st_3gp.ret_cnt++; if (g3_tgt != actual_next_pc) st_3gp.ret_misp++; }
+            if (ends_ind) { st_3gp.ind_cnt++; if (g3_tgt != actual_next_pc) st_3gp.ind_misp++; }
+            st_3gp.tc_lookups++;
+            if (tc512_hit) {
+                st_3gp.tc_hits++;
+                if (be_flush) g3p_tc_hit_flushes++;
+            } else {
+                if (n_unique_lines > 1) st_3gp.port_stall_cyc += (n_unique_lines - 1);
+            }
+
+            if (be_flush || gp_s3_ov || gp_s2_ov) asb_p_fb_rem = 2;
+            else if (asb_p_fb_rem > 0) asb_p_fb_rem--;
+
+            // Train S1 Mini-TAGE + FTBs + SemITTAGE-4K
+            s1_mtage.update(start_pc, n_cond, actual_dm, g3_s1_dm);
             if (taken_cnt > 0 || n_cond > 0) {
                 uftb512.update(start_pc, n_cond, actual_dm, actual_next_pc, ends_ret, ends_ind);
                 mftb8k.update(start_pc, n_cond, actual_dm, actual_next_pc, ends_ret, ends_ind);
@@ -1126,7 +1294,8 @@ static void plugin_exit(void *) {
     f4t->st_r5.print_row(  fp, "R5: + TraceCache-1K (32K 1-Bank L1I)", ins, f4t->mem32_tc.stall_cycles, f4t->mem32_tc.l1i.misses, f4t->mem32_tc.itlb.misses);
     f4t->st_r6.print_row(  fp, "R6: + 64K 8w Dual-Bank L1I + 512K L2", ins, f4t->mem64_tc.stall_cycles, f4t->mem64_tc.l1i.misses, f4t->mem64_tc.itlb.misses);
     fprintf(fp, "-------------------------------------------------------------------------------------------------------------------------\n");
-    f3t->st_3g.print_row(  fp, "3G: MTP-3T-TC-3G (3T+ASB+IT4K+TC512)", ins, f3t->mem32_3g.stall_cycles, f3t->mem32_3g.l1i.misses, f3t->mem32_3g.itlb.misses);
+    f3t->st_3g.print_row(  fp, "3G:  MTP-3T-TC-3G  (Base S1 uFTB512)", ins, f3t->mem32_3g.stall_cycles, f3t->mem32_3g.l1i.misses, f3t->mem32_3g.itlb.misses);
+    f3t->st_3gp.print_row( fp, "3G+: MTP-3T-TC-3G+ (+3.5K S1 mTAGE)",  ins, f3t->mem32_3g.stall_cycles, f3t->mem32_3g.l1i.misses, f3t->mem32_3g.itlb.misses);
     fprintf(fp, "=========================================================================================================================\n");
     {
         double b3 = f3t->st_3g.blocks ? (double)f3t->st_3g.blocks : 1.0;
@@ -1151,6 +1320,26 @@ static void plugin_exit(void *) {
                 s2_ov_pct, s3_1c_pct, s3_2c_pct, avg_bub_3g, avg_bub_r1);
         fprintf(fp, "    Backend Flushes (Cond/Tgt): %llu/%llu | E2E-P (12c TC-shortened): %.2f IPC\n",
                 (unsigned long long)f3t->st_3g.be_flush_cond, (unsigned long long)f3t->st_3g.be_flush_tgt, ipc_12_e2ep);
+
+        double bp = f3t->st_3gp.blocks ? (double)f3t->st_3gp.blocks : 1.0;
+        double p_armed = 100.0 * (double)f3t->asb_p_armed_blks / bp;
+        double p_fb    = 100.0 * (double)f3t->asb_p_fb_blks / bp;
+        double p_mtage = 100.0 * (double)f3t->g3p_mtage_hit_blks / bp;
+        double p_s2    = 100.0 * (double)f3t->g3p_s2_ov_blks / bp;
+        double p_s3_1c = 100.0 * (double)f3t->g3p_s3_ov_1c_blks / bp;
+        double p_s3_2c = 100.0 * (double)f3t->g3p_s3_ov_2c_blks / bp;
+        double p_bub   = (double)(f3t->st_3gp.bub_s2 + f3t->st_3gp.bub_s3) / bp;
+        uint64_t fl3gp = f3t->st_3gp.be_flush_cond + f3t->st_3gp.be_flush_tgt;
+        double pure_cyc_3gp = (double)f3t->st_3gp.blocks + (double)f3t->st_3gp.bub_s2 + (double)f3t->st_3gp.bub_s3;
+        double cyc_12_3gp = pure_cyc_3gp + 14.0 * (double)fl3gp - 2.0 * (double)f3t->g3p_tc_hit_flushes
+                            + (double)f3t->mem32_3g.stall_cycles + (double)f3t->st_3gp.port_stall_cyc;
+        double ipc_12_3gp = ins / (cyc_12_3gp > 0 ? cyc_12_3gp : 1.0);
+        fprintf(fp, "  MTP-3T-TC-3G+ (+3.5 KiB S1 Mini-TAGE) Telemetry (strict 1R1W SRAM):\n");
+        fprintf(fp, "    S1 Mini-TAGE Hit: %.2f%% | ASB Armed: %.2f%% | ASB Fallback (2-blk): %.2f%%\n",
+                p_mtage, p_armed, p_fb);
+        fprintf(fp, "    Overrides: S2=%.2f%% | Ahead-S3(1c)=%.2f%% | Fallback-S3(2c)=%.2f%% | AvgBub/Blk: %.3f (vs 3G %.3f)\n",
+                p_s2, p_s3_1c, p_s3_2c, p_bub, avg_bub_3g);
+        fprintf(fp, "    E2E-P (12c TC-shortened): %.2f IPC\n", ipc_12_3gp);
     }
     fprintf(fp, "  Avg Unique 64B Lines/Blk: 2T=%.2f | 3T=%.2f | 4T=%.2f\n",
             f2t->st_base.blocks ? (double)f2t->st_base.unique_lines_sum / f2t->st_base.blocks : 0.0,
