@@ -3,7 +3,7 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
-<title>MTP-3T-TC-3G+ 纯 32-bit RVI 3.0 GHz 前端微架构详细规格书 (Rev 2.1)</title>
+<title>MTP-3T-TC-3G+ 纯 32-bit RVI 3.0 GHz 完整前端微架构详细规格书 (Rev 3.0)</title>
 <style>
   :root {
     --bg: #f8fafc;
@@ -283,7 +283,7 @@
 
 <nav class="sidebar">
   <div class="brand">MTP-3T-TC-3G+ Spec</div>
-  <div class="doc-ver">RV64 Pure 32-bit RVI • 3.0 GHz<br>Rev 2.1 • Pure-RVI Predec + Mode C<br>2026-12-16</div>
+  <div class="doc-ver">RV64 Pure 32-bit RVI • 3.0 GHz<br>Rev 3.0 • Standalone Full Frontend<br>2026-12-16</div>
   <ul>
     <li><a href="#sec1">1. 架构总览与纯 RVI 约束</a></li>
     <li><a href="#sec2">2. 3.0 GHz 流水线与系统框图</a></li>
@@ -294,14 +294,15 @@
     <li><a href="#sec7">7. 位级 SRAM 与 3.0 GHz 时序审计</a></li>
     <li><a href="#sec8">8. SPEC06 与云端大足迹实测数据</a></li>
     <li><a href="#sec9">9. 历史气泡回归审计 (wangjie-1215)</a></li>
-    <li><a href="#sec10">10. 顶层接口规范、RTL 与验证指南</a></li>
+    <li><a href="#sec10">10. 核心子系统接口与验证指南</a></li>
+    <li><a href="#sec11">11. 完整独立前端与纯 IBuf 实测 (Rev 3.0)</a></li>
   </ul>
 </nav>
 
 <main>
   <header class="hero">
-    <div class="hero-badge">SEMANTAGE-MTP-192 • PURE 32-BIT RVI • 3.0 GHz (333 ps) • REV 2.1</div>
-    <h1>MTP-3T-TC-3G+ 前端微架构详细规格书</h1>
+    <div class="hero-badge">SEMANTAGE-MTP-192 • PURE 32-BIT RVI • 3.0 GHz (333 ps) • REV 3.0 FULL FRONTEND</div>
+    <h1>MTP-3T-TC-3G+ 完整前端微架构详细规格书</h1>
     <p>面向 3.0 GHz 商用高性能与云端大足迹 RV64 乱序核的真零气泡 S1 直驱闭环、3-Taken（32I/6C）宏块预测、3.5 KiB 单拍 S1 Mini-TAGE、提前 S3（ASB）、64 KiB 解码 Trace Cache、16-Lane 纯 RVI 预译码反馈与 Mode C 自适应影子预取协同前端设计</p>
   </header>
 
@@ -1453,11 +1454,153 @@ s2_slot_mask_o = s2_hit_o ? s2_hit_entry.slot_mask : '0; // 供顶层 mtage_ghr_
       </tbody>
     </table>
 
-    <pre><code># Verilator 完整 Lint + 顶层 7 场景（T1–T7）集成回归（内网 EDA / LSF 集群）
+    <pre><code># Verilator 完整 Lint + 核心子系统 7 场景（T1–T7）集成回归（内网 EDA / LSF 集群）
 cd /private/tmp/frontend_repo
 verilator --binary --sv --timing -Wall -Wno-UNUSED -Wno-UNDRIVEN \
   -f filelist_mtp3t_rvi.f tb/tb_mtp3t_fe_3g_plus_top.sv \
   --top-module tb_mtp3t_fe_3g_plus_top -o obj_dir/Vtop &amp;&amp; ./obj_dir/Vtop</code></pre>
+  </section>
+
+  <!-- ===================== SECTION 11 (REV 3.0 FULL FRONTEND) ===================== -->
+  <section id="sec11">
+    <h2><span class="sec-num">11</span>完整独立 RV64 前端架构（<code>mtp3t_frontend_full_top.sv</code>）与纯 IBuf 实测评估</h2>
+    <p>Rev 3.0 在 <code>mtp3t_fe_3g_plus_top.sv</code> 核心（S0/S1/S2/ASB/TC-512/预译码反馈/Mode C 影子预取）之上，完整闭环了 <strong>64 项超前 FTQ、S3 SEMANTAGE+SPE+SemITTAGE+RAS 预测核、64 项 Sv39 L1 ITLB、32 KiB 单 Bank L1I+4-MSHR、以及 16 宽纯 RVI 译码 + 硬件 TFB + 64 项双路径 IBuf</strong>，形成可直接对接乱序核后端（Rename/ROB）、L2 Cache 与 PTW 的独立完整前端 <code>mtp3t_frontend_full_top.sv</code>（Commit <code>4da190e</code>，共 16 个可综合 SV 文件）。</p>
+
+    <h3>11.1 完整独立前端系统框图与 5 大新增模块</h3>
+    <div class="svg-wrap">
+      <svg viewBox="0 0 960 315" width="100%" height="auto" xmlns="http://www.w3.org/2000/svg" font-family="system-ui, -apple-system, sans-serif">
+        <defs>
+          <marker id="arr3" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+            <path d="M 0 1 L 10 5 L 0 9 z" fill="#334155"/>
+          </marker>
+          <marker id="arr3b" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+            <path d="M 0 1 L 10 5 L 0 9 z" fill="#2563eb"/>
+          </marker>
+          <marker id="arr3r" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+            <path d="M 0 1 L 10 5 L 0 9 z" fill="#dc2626"/>
+          </marker>
+        </defs>
+        <!-- Core BPU+TC -->
+        <rect x="18" y="22" width="215" height="125" rx="8" fill="#eff6ff" stroke="#2563eb" stroke-width="1.8"/>
+        <text x="125" y="44" text-anchor="middle" font-size="12" font-weight="700" fill="#1e3a8a">mtp3t_fe_3g_plus_top</text>
+        <text x="125" y="63" text-anchor="middle" font-size="10.5" fill="#1e40af">S0/S1 0-Bubble • uFTB-512</text>
+        <text x="125" y="79" text-anchor="middle" font-size="10.5" fill="#1e40af">3.5K S1 Mini-TAGE • S2 MainFTB</text>
+        <text x="125" y="95" text-anchor="middle" font-size="10.5" fill="#1e40af">ASB 1R1W • TC-512 (64 KiB)</text>
+        <text x="125" y="111" text-anchor="middle" font-size="10.5" fill="#1e40af">16-Lane Predec • Mode C ShadowPF</text>
+        <text x="125" y="132" text-anchor="middle" font-size="9.5" fill="#475569">BE &gt; Predec &gt; S3 &gt; S2 &gt; S1</text>
+
+        <!-- FTQ -->
+        <rect x="272" y="22" width="175" height="86" rx="8" fill="#f0fdf4" stroke="#16a34a" stroke-width="1.8"/>
+        <text x="359" y="44" text-anchor="middle" font-size="12" font-weight="700" fill="#14532d">rvi_ftq_64</text>
+        <text x="359" y="62" text-anchor="middle" font-size="10.5" fill="#166534">64-Entry Lookahead FTQ</text>
+        <text x="359" y="78" text-anchor="middle" font-size="10.5" fill="#166534">单块上限 32I/6C (3-Taken)</text>
+        <text x="359" y="94" text-anchor="middle" font-size="10" fill="#166534">精确指针回滚 + Commit 训练</text>
+
+        <!-- S3 Core -->
+        <rect x="272" y="132" width="175" height="86" rx="8" fill="#fef3c7" stroke="#d97706" stroke-width="1.8"/>
+        <text x="359" y="154" text-anchor="middle" font-size="12" font-weight="700" fill="#78350f">rvi_s3_pred_core</text>
+        <text x="359" y="172" text-anchor="middle" font-size="10.5" fill="#92400e">1R1W SEMANTAGE SRAM</text>
+        <text x="359" y="188" text-anchor="middle" font-size="10.5" fill="#92400e">SPE (PPU+CRCU+IFFU)</text>
+        <text x="359" y="204" text-anchor="middle" font-size="10.5" fill="#92400e">SemITTAGE-4K + 32-RAS</text>
+
+        <!-- ITLB + L1I -->
+        <rect x="488" y="22" width="190" height="86" rx="8" fill="#fdf2f8" stroke="#db2777" stroke-width="1.8"/>
+        <text x="583" y="44" text-anchor="middle" font-size="12" font-weight="700" fill="#831843">l1_itlb_64_rvi</text>
+        <text x="583" y="62" text-anchor="middle" font-size="10.5" fill="#9d174d">64-Entry Sv39 L1 ITLB</text>
+        <text x="583" y="78" text-anchor="middle" font-size="10.5" fill="#9d174d">SFENCE.VMA • PTW 握手</text>
+        <text x="583" y="94" text-anchor="middle" font-size="10" fill="#9d174d">Mode C 门控预取写入</text>
+
+        <rect x="488" y="132" width="190" height="86" rx="8" fill="#eef2ff" stroke="#4f46e5" stroke-width="1.8"/>
+        <text x="583" y="154" text-anchor="middle" font-size="12" font-weight="700" fill="#312e81">l1i_32k_rvi</text>
+        <text x="583" y="172" text-anchor="middle" font-size="10.5" fill="#3730a3">32 KiB 4-Way 单 Bank L1I</text>
+        <text x="583" y="188" text-anchor="middle" font-size="10.5" fill="#3730a3">4-Entry 非阻塞 MSHR</text>
+        <text x="583" y="204" text-anchor="middle" font-size="10.5" fill="#3730a3">L2 64B Refill • 16×32b/cyc</text>
+
+        <!-- Decode + TFB + IB -->
+        <rect x="718" y="48" width="224" height="150" rx="8" fill="#ecfeff" stroke="#0891b2" stroke-width="1.8"/>
+        <text x="830" y="72" text-anchor="middle" font-size="12" font-weight="700" fill="#164e63">rvi_decode_tfb_ib</text>
+        <text x="830" y="93" text-anchor="middle" font-size="10.5" fill="#155e75">16 宽纯 32-bit RVI 译码器</text>
+        <text x="830" y="111" text-anchor="middle" font-size="10.5" fill="#155e75">硬件自动 TFB → TC-512 填充</text>
+        <text x="830" y="129" text-anchor="middle" font-size="10.5" fill="#155e75">64 项双路径 IBuf (16 uop/cyc 入队)</text>
+        <text x="830" y="147" text-anchor="middle" font-size="10.5" fill="#155e75">Path A: TC Hit (12c) &gt; Path B: L1I (13c)</text>
+        <text x="830" y="170" text-anchor="middle" font-size="10" font-weight="600" fill="#0e7490">→ 后端 Rename/ROB 接口</text>
+
+        <!-- External Interfaces -->
+        <rect x="18" y="245" width="924" height="52" rx="6" fill="#f8fafc" stroke="#cbd5e1" stroke-width="1.2" stroke-dasharray="5,3"/>
+        <text x="480" y="267" text-anchor="middle" font-size="11" font-weight="700" fill="#334155">外部标准接口（mtp3t_frontend_full_top 顶层边界）</text>
+        <text x="480" y="285" text-anchor="middle" font-size="10" fill="#475569">L2 64B Refill/Prefetch Port  •  PTW Sv39 Page-Walk Port  •  Backend Commit/Redirect/SFENCE.VMA/FENCE.I  •  IBuf Output Ready/Valid</text>
+
+        <!-- Arrows -->
+        <line x1="233" y1="60" x2="270" y2="60" stroke="#2563eb" stroke-width="1.6" marker-end="url(#arr3b)"/>
+        <line x1="233" y1="125" x2="270" y2="165" stroke="#334155" stroke-width="1.5" marker-end="url(#arr3)"/>
+        <line x1="272" y1="185" x2="235" y2="135" stroke="#dc2626" stroke-width="1.5" marker-end="url(#arr3r)"/>
+        <line x1="447" y1="65" x2="486" y2="65" stroke="#334155" stroke-width="1.5" marker-end="url(#arr3)"/>
+        <line x1="583" y1="108" x2="583" y2="130" stroke="#334155" stroke-width="1.5" marker-end="url(#arr3)"/>
+        <line x1="678" y1="165" x2="716" y2="140" stroke="#334155" stroke-width="1.6" marker-end="url(#arr3)"/>
+        <path d="M 125 22 L 125 8 L 830 8 L 830 46" fill="none" stroke="#2563eb" stroke-width="1.5" stroke-dasharray="4,2" marker-end="url(#arr3b)"/>
+        <text x="480" y="18" text-anchor="middle" font-size="9.5" fill="#2563eb">TC-512 Hit Path A (12c, 1–32 uops) &amp; TFB Fill Loop</text>
+      </svg>
+      <div class="svg-caption">图 7：Rev 3.0 完整独立 RV64 纯 RVI 3.0 GHz 前端架构（<code>mtp3t_frontend_full_top.sv</code>）</div>
+    </div>
+
+    <h3>11.2 FTQ 宏块粒度与新增子模块规格</h3>
+    <div class="callout">
+      <strong>FTQ 单取指块指令数与双路径粒度对齐：</strong><code>rvi_ftq_64.sv</code> 的单个表项对应一个 3-Taken <code>32I/6C</code> 宏块，<strong>上限为 32 条定长 32-bit RVI 指令</strong>（<code>128 B = 2 × 64B</code> Cache Line），遇到满 32 条、第 3 个 Taken、第 6 个条件分支或间接跳转（<code>JALR</code>）即动态封块。下游 <strong>TC-512 命中路径</strong>以 Bank A（16 条）+ Bank B（16 条）1:1 完整覆盖 1–32 条；<strong>L1I 常规取指路径</strong>受单 Bank 64B 宽度约束每拍取 16 条（跨 2 行则拆成 2 拍），与当前 <code>rvi_decode_tfb_ib.sv</code> 的 16 宽纯 RVI 译码器和 16 宽 IBuf 入队口精确对齐。
+    </div>
+    <table>
+      <thead>
+        <tr>
+          <th>新增 RTL 文件</th>
+          <th>行数</th>
+          <th>核心硬件规格与接口职责</th>
+        </tr>
+      </thead>
+      <tbody>
+        <tr><td><code>rtl/rvi_ftq_64.sv</code></td><td>186</td><td>64 项解耦超前 FTQ，记录 <code>pc_w</code>、<code>pred_next_w</code>、<code>fe_ckpt_t</code> 与 <code>ras_tos</code>；支持 <code>BE &gt; Predec &gt; S3 &gt; S2</code> 精确指针回滚与 Commit 阶段训练元数据回读。</td></tr>
+        <tr><td><code>rtl/rvi_s3_pred_core.sv</code></td><td>356</td><td>单端口 1R1W SEMANTAGE SRAM 方向核 + SPE（<code>PPU+CRCU+IFFU</code>）+ SemITTAGE-4K 间接跳转预测器 + 32 项硬件 RAS；兼容 ASB 1 拍提前查询与 2 拍回退。</td></tr>
+        <tr><td><code>rtl/l1_itlb_64_rvi.sv</code></td><td>182</td><td>64 项 4 路 Sv39 L1 ITLB（16×4，PLRU 替换），支持 1 拍 <code>SFENCE.VMA</code> 冲刷、PTW 页表遍历握手及 Mode C 门控 L1 ITLB 预取写入。</td></tr>
+        <tr><td><code>rtl/l1i_32k_rvi.sv</code></td><td>245</td><td>32 KiB 4 路单 Bank L1I（128×4×64B）+ 4 项非阻塞 MSHR，支持 Demand Miss 优先于预取的 L2 64B 回填端口，单拍输出 <code>16 × 32-bit</code> 纯 RVI 指令。</td></tr>
+        <tr><td><code>rtl/rvi_decode_tfb_ib.sv</code></td><td>345</td><td>16 宽纯 32-bit RVI 译码器（拒绝 <code>opc[1:0] != 2'b11</code> 触发非法指令异常）+ 硬件自动 TFB 组装提交至 TC-512 + 64 项双路径 IBuf（16 uop/cyc 入队，TC 命中 12c 优先于 L1I 13c）。</td></tr>
+        <tr class="hl"><td><code>rtl/mtp3t_frontend_full_top.sv</code></td><td>549</td><td>完整独立前端顶层，静态端口核对 6 个子模块（<code>97+30+44+22+27+38 = 258</code> 端口）100% 精确连接，无悬空或未定义端口。</td></tr>
+      </tbody>
+    </table>
+
+    <h3>11.3 纯 IBuf 入队带宽实测评估（CBP2025 8 条真实 Trace）</h3>
+    <p>基于与 <code>mtp3t_frontend_full_top.sv</code> 逐模块对齐的 C++17 周期级架构仿真器（<code>/tmp/full_fe_eval/full_fe_eval.cc</code>，不设后端 Dispatch 上限，仅衡量前端向 IBuf 的纯供给带宽 <strong>IBuf Intake IPC</strong>），在 8 条 CBP2025 真实 Trace（<code>infra_*</code> 各 10M 指令，<code>sample_int</code>/<code>sample_fp</code> 全量约 1M 指令）上测得如下结果：</p>
+    <table>
+      <thead>
+        <tr>
+          <th>Trace</th>
+          <th>Base_2T_IB16</th>
+          <th>3G+_IB16 (当前 RTL)</th>
+          <th>3G+_IB32 (理论上限)</th>
+          <th>IB16 相对 Base</th>
+        </tr>
+      </thead>
+      <tbody>
+        <tr><td><code>sample_int</code></td><td>4.6697</td><td><strong>10.2808</strong></td><td>13.5654</td><td><strong>+120.16%</strong></td></tr>
+        <tr><td><code>sample_fp</code></td><td>6.1321</td><td><strong>10.2194</strong></td><td>14.8389</td><td><strong>+66.65%</strong></td></tr>
+        <tr><td><code>infra_0</code></td><td>4.1420</td><td><strong>6.5182</strong></td><td>7.3986</td><td><strong>+57.37%</strong></td></tr>
+        <tr><td><code>infra_4</code></td><td>3.4379</td><td><strong>5.2461</strong></td><td>5.7520</td><td><strong>+52.60%</strong></td></tr>
+        <tr><td><code>infra_8</code></td><td>4.5159</td><td><strong>10.2639</strong></td><td>15.0186</td><td><strong>+127.28%</strong></td></tr>
+        <tr><td><code>infra_9</code></td><td>2.9995</td><td><strong>3.8668</strong></td><td>4.1077</td><td><strong>+28.91%</strong></td></tr>
+        <tr><td><code>infra_11</code></td><td>3.2186</td><td><strong>4.2386</strong></td><td>4.5535</td><td><strong>+31.69%</strong></td></tr>
+        <tr><td><code>infra_12</code></td><td>3.0176</td><td><strong>3.9421</strong></td><td>4.1787</td><td><strong>+30.64%</strong></td></tr>
+        <tr class="ok"><td><strong>Geomean</strong></td><td><strong>3.9011</strong></td><td><strong>6.2680</strong></td><td><strong>7.5042</strong></td><td><strong>+60.67%</strong></td></tr>
+      </tbody>
+    </table>
+    <ul>
+      <li><strong>现有 16 宽 IBuf 无需重写：</strong>不计后端 Dispatch 时，当前 16 宽入队口已将几何平均供给带宽拉升 <strong>+60.67%</strong>（高命中负载稳态 <code>10.22–10.28 IPC</code>，重云端负载 <code>+28.9% ~ +31.7%</code>）；重云端负载下 32 宽双 Bank 入队仅多 <code>6.0%–7.4%</code>，当前阶段保持 16 宽 IBuf 即可。</li>
+      <li><strong>Mode C Hop 1–3 写 L1I 实测最优：</strong>对比将 Mode C 收敛为仅 Hop 1–2 写 L1I（<code>H2</code>）与现有 Hop 1–3 写 L1I（<code>H3</code>），<code>H3</code> 在 <code>infra_9/11/12</code> 上 <code>L1I_MPKI</code> 更低（<code>3.09 / 2.80 / 3.13</code> vs <code>3.14 / 2.84 / 3.18</code>）且 IPC 略高，确认 <code>rvi_shadow_pf.sv</code> 现有配置为最优解。</li>
+    </ul>
+
+    <h3>11.4 完整前端端到端验证指南（<code>filelist_mtp3t_full.f</code>）</h3>
+    <p>端到端自检测试平台 <code>tb/tb_mtp3t_frontend_full.sv</code> 内置行为级 L2 64B Refill 与 Sv39 PTW 模型，覆盖 4 组完整闭环场景：<strong>E1</strong>（冷启动 ITLB Miss → PTW → L1I Miss → MSHR → L2 Refill → 16 宽译码 → 硬件 TFB → IBuf）、<strong>E2</strong>（TC-512 12c 短流水热命中旁路 L1I/ITLB）、<strong>E3</strong>（后端分支误预测精确 FTQ/RAS/IBuf 冲刷与恢复）、<strong>E4</strong>（<code>FENCE.I</code> + <code>SFENCE.VMA</code> 一致性屏障与 Mode C 低 TC 命中门控验证）。</p>
+    <pre><code># Verilator 完整独立前端（16 文件）Lint + E1–E4 端到端仿真（内网 EDA / LSF 集群）
+cd /private/tmp/frontend_repo
+verilator --binary --sv --timing -Wall -Wno-UNUSED -Wno-UNDRIVEN \
+  -f filelist_mtp3t_full.f tb/tb_mtp3t_frontend_full.sv \
+  --top-module tb_mtp3t_frontend_full -o obj_dir/Vfull &amp;&amp; ./obj_dir/Vfull</code></pre>
   </section>
 </main>
 
