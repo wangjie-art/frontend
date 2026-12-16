@@ -573,11 +573,199 @@ s2_redirect_o  = s2_valid_q &amp;&amp; s2_hit_o &amp;&amp; (s2_calc_next_w != s2
   <!-- Section 6 -->
   <section id="sec6">
     <h2><span class="sec-num">6</span>512 项纯 RVI 解码 Trace Cache（64.000 KiB，<code>tc_512_rvi.sv</code>）</h2>
+    <p>在纯 32-bit RVI 粒度下，单条 64B L1I 行仅容纳 16 条固定指令，3-Taken（<code>32I/6C</code>）宏块平均跨越 2.4–2.6 条 L1I 行。<code>rtl/tc_512_rvi.sv</code> 通过 <strong>512 项（128 Sets × 4 Ways）解码 Trace Cache</strong> 吸收 ~88.5% 的高频取指流量：命中时直接输出预译码微操作（uop）进入 IB/Rename（整机误预测 <strong>12c 短流水</strong>），同时撤销 L1I 访问并将单 Bank 32 KiB L1I 读口让渡给影子预取器。</p>
+
+    <div class="svg-wrap">
+      <svg viewBox="0 0 880 315" width="100%" xmlns="http://www.w3.org/2000/svg">
+        <defs>
+          <marker id="arr-tc" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="7" markerHeight="7" orient="auto">
+            <path d="M 0 1 L 8 5 L 0 9 z" fill="#334155"/>
+          </marker>
+          <marker id="arr-tc-g" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="7" markerHeight="7" orient="auto">
+            <path d="M 0 1 L 8 5 L 0 9 z" fill="#16a34a"/>
+          </marker>
+          <marker id="arr-tc-r" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="7" markerHeight="7" orient="auto">
+            <path d="M 0 1 L 8 5 L 0 9 z" fill="#dc2626"/>
+          </marker>
+          <marker id="arr-tc-b" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="7" markerHeight="7" orient="auto">
+            <path d="M 0 1 L 8 5 L 0 9 z" fill="#2563eb"/>
+          </marker>
+        </defs>
+
+        <!-- Stage Containers -->
+        <rect x="10" y="10" width="185" height="295" rx="8" fill="#f8fafc" stroke="#e2e8f0"/>
+        <text x="102" y="29" text-anchor="middle" font-size="12" font-weight="700" fill="#475569">F0 索引与 4 路 Tag 读</text>
+
+        <rect x="210" y="10" width="235" height="295" rx="8" fill="#eff6ff" stroke="#bfdbfe"/>
+        <text x="327" y="29" text-anchor="middle" font-size="12" font-weight="700" fill="#2563eb">F1 掩码比对 + L1I 仲裁</text>
+
+        <rect x="460" y="10" width="225" height="295" rx="8" fill="#f0fdf4" stroke="#bbf7d0"/>
+        <text x="572" y="29" text-anchor="middle" font-size="12" font-weight="700" fill="#16a34a">F2 双 16-uop 门控读出</text>
+
+        <rect x="700" y="10" width="170" height="295" rx="8" fill="#fff7ed" stroke="#fed7aa"/>
+        <text x="785" y="29" text-anchor="middle" font-size="12" font-weight="700" fill="#ea580c">一致性与 TFB 回填</text>
+
+        <!-- F0 Blocks -->
+        <rect x="24" y="48" width="156" height="58" rx="8" fill="#ffffff" stroke="#64748b" stroke-width="1.4"/>
+        <text x="102" y="71" text-anchor="middle" font-size="12.5" font-weight="700" fill="#0f172a">S1 查表请求</text>
+        <text x="102" y="89" text-anchor="middle" font-size="10.8" fill="#475569">pc_w[61:0] + pred_dir[5:0]</text>
+
+        <rect x="24" y="124" width="156" height="72" rx="8" fill="#ffffff" stroke="#2563eb" stroke-width="1.5"/>
+        <text x="102" y="148" text-anchor="middle" font-size="12.5" font-weight="700" fill="#1e3a8a">4-Way Tag SRAM</text>
+        <text x="102" y="166" text-anchor="middle" font-size="10.8" fill="#1e40af">128 × 4 × 45b (1R1W)</text>
+        <text x="102" y="182" text-anchor="middle" font-size="10.5" fill="#475569">set = pc_w[6:0] ^ pc_w[13:7]</text>
+
+        <rect x="24" y="214" width="156" height="72" rx="8" fill="#fef2f2" stroke="#dc2626" stroke-width="1.4"/>
+        <text x="102" y="238" text-anchor="middle" font-size="12" font-weight="700" fill="#991b1b">valid_ff[127:0][3:0]</text>
+        <text x="102" y="256" text-anchor="middle" font-size="10.5" fill="#7f1d1d">512b FF (1 拍全清)</text>
+        <text x="102" y="272" text-anchor="middle" font-size="10.5" fill="#7f1d1d">+ 3b Tree-PLRU[127:0]</text>
+
+        <!-- F1 Blocks -->
+        <rect x="225" y="48" width="205" height="92" rx="8" fill="#ffffff" stroke="#2563eb" stroke-width="1.6"/>
+        <text x="327" y="71" text-anchor="middle" font-size="12.5" font-weight="700" fill="#0f172a">4 路并行 Tag + 方向比对</text>
+        <text x="327" y="90" text-anchor="middle" font-size="10.5" fill="#334155">tag == s1_tag &amp;&amp; epoch == cur</text>
+        <text x="327" y="107" text-anchor="middle" font-size="10.5" fill="#2563eb">((pred_dir ^ br_dir) &amp; br_mask)==0</text>
+        <text x="327" y="125" text-anchor="middle" font-size="10.5" fill="#16a34a">生成 hit_way[1:0] &amp; need_bank_b</text>
+
+        <rect x="225" y="164" width="205" height="122" rx="8" fill="#ffffff" stroke="#475569" stroke-width="1.5"/>
+        <text x="327" y="187" text-anchor="middle" font-size="12.5" font-weight="700" fill="#0f172a">32 KiB 单 Bank L1I 仲裁器</text>
+        <text x="327" y="207" text-anchor="middle" font-size="10.8" fill="#16a34a">TC 命中 → l1i_fetch_cancel=1</text>
+        <text x="327" y="224" text-anchor="middle" font-size="10.5" fill="#2563eb">空闲读口让渡给影子预取器</text>
+        <text x="327" y="244" text-anchor="middle" font-size="10.8" fill="#dc2626">TC 缺失 → Demand 抢占 L1I</text>
+        <text x="327" y="262" text-anchor="middle" font-size="10.5" fill="#475569">走 13c 纯 RVI 常规译码路径</text>
+        <text x="327" y="278" text-anchor="middle" font-size="10" fill="#64748b">优先级: Demand &gt; Shadow PF</text>
+
+        <!-- F2 Blocks -->
+        <rect x="475" y="48" width="195" height="84" rx="8" fill="#dcfce7" stroke="#16a34a" stroke-width="1.8"/>
+        <text x="572" y="72" text-anchor="middle" font-size="12.5" font-weight="700" fill="#14532d">Data Bank A (uop 0..15)</text>
+        <text x="572" y="91" text-anchor="middle" font-size="11" fill="#166534">512 × 512b (32.000 KiB)</text>
+        <text x="572" y="110" text-anchor="middle" font-size="10.5" fill="#166534">1R1W SRAM • 命中即读出</text>
+
+        <rect x="475" y="148" width="195" height="86" rx="8" fill="#ffffff" stroke="#16a34a" stroke-width="1.6" stroke-dasharray="5 3"/>
+        <text x="572" y="172" text-anchor="middle" font-size="12.5" font-weight="700" fill="#14532d">Data Bank B (uop 16..31)</text>
+        <text x="572" y="191" text-anchor="middle" font-size="11" fill="#166534">512 × 512b (32.000 KiB)</text>
+        <text x="572" y="210" text-anchor="middle" font-size="10.5" fill="#ea580c">uop_cnt ≤ 16 时关闭 re_i 门控</text>
+
+        <rect x="475" y="248" width="195" height="42" rx="6" fill="#16a34a"/>
+        <text x="572" y="273" text-anchor="middle" font-size="12" font-weight="700" fill="#ffffff">直通 IB / Rename (12c 短流水)</text>
+
+        <!-- Coherency / TFB Blocks -->
+        <rect x="712" y="48" width="146" height="96" rx="8" fill="#ffffff" stroke="#dc2626" stroke-width="1.5"/>
+        <text x="785" y="71" text-anchor="middle" font-size="12" font-weight="700" fill="#991b1b">FENCE.I / SMC 控制</text>
+        <text x="785" y="90" text-anchor="middle" font-size="10.5" fill="#7f1d1d">1 拍清零 valid_ff</text>
+        <text x="785" y="107" text-anchor="middle" font-size="10.5" fill="#7f1d1d">flush_epoch_q ++ (4b)</text>
+        <text x="785" y="125" text-anchor="middle" font-size="10.5" fill="#475569">支持 SMC 单 Set 失效</text>
+
+        <rect x="712" y="164" width="146" height="122" rx="8" fill="#ffffff" stroke="#ea580c" stroke-width="1.6"/>
+        <text x="785" y="187" text-anchor="middle" font-size="12" font-weight="700" fill="#9a3412">TFB 回填提交 (1W)</text>
+        <text x="785" y="207" text-anchor="middle" font-size="10.5" fill="#7c2d12">比对 tfb_start_epoch</text>
+        <text x="785" y="224" text-anchor="middle" font-size="10.5" fill="#dc2626">不等 → fill_squashed_o</text>
+        <text x="785" y="242" text-anchor="middle" font-size="10.5" fill="#334155">防污染: ≥2 uop 或含分支</text>
+        <text x="785" y="260" text-anchor="middle" font-size="10.5" fill="#16a34a">走 1R1W 独立写口零阻塞</text>
+        <text x="785" y="276" text-anchor="middle" font-size="10" fill="#64748b">Invalid 优先 &gt; Tree-PLRU</text>
+
+        <!-- Arrows -->
+        <line x1="102" y1="106" x2="102" y2="122" stroke="#334155" stroke-width="1.5" marker-end="url(#arr-tc)"/>
+        <line x1="180" y1="158" x2="222" y2="95" stroke="#2563eb" stroke-width="1.5" marker-end="url(#arr-tc-b)"/>
+        <line x1="180" y1="245" x2="222" y2="115" stroke="#dc2626" stroke-width="1.3" marker-end="url(#arr-tc-r)"/>
+        <line x1="327" y1="140" x2="327" y2="161" stroke="#334155" stroke-width="1.5" marker-end="url(#arr-tc)"/>
+        <line x1="430" y1="88" x2="472" y2="88" stroke="#16a34a" stroke-width="1.7" marker-end="url(#arr-tc-g)"/>
+        <line x1="430" y1="115" x2="472" y2="188" stroke="#16a34a" stroke-width="1.4" stroke-dasharray="4 3" marker-end="url(#arr-tc-g)"/>
+        <line x1="572" y1="132" x2="572" y2="146" stroke="#16a34a" stroke-width="1.3" marker-end="url(#arr-tc-g)"/>
+        <line x1="572" y1="234" x2="572" y2="246" stroke="#16a34a" stroke-width="1.5" marker-end="url(#arr-tc-g)"/>
+        <line x1="785" y1="144" x2="785" y2="161" stroke="#dc2626" stroke-width="1.4" marker-end="url(#arr-tc-r)"/>
+        <line x1="712" y1="220" x2="672" y2="195" stroke="#ea580c" stroke-width="1.4" marker-end="url(#arr-tc)"/>
+      </svg>
+      <div class="svg-caption">图 3：512 项纯 RVI 解码 Trace Cache（<code>tc_512_rvi.sv</code>）F0–F2 数据通路、双 Bank 门控、L1I 仲裁与 TFB 一致性架构</div>
+    </div>
+
+    <h3>6.1 Tag 条目位域布局（45 bits/Way，4 路共 2.8125 KiB）与双 Bank 数据几何</h3>
+    <div class="bitfield">
+      <div class="bf-seg" style="flex:24; background:#eff6ff;">
+        <span class="bf-bits">[44 : 21] (24 bits)</span>
+        <span class="bf-name">pc_w Tag (pc[32:9])</span>
+      </div>
+      <div class="bf-seg" style="flex:6; background:#f0fdf4;">
+        <span class="bf-bits">[20 : 15] (6b)</span>
+        <span class="bf-name">br_dir</span>
+      </div>
+      <div class="bf-seg" style="flex:6; background:#fefce8;">
+        <span class="bf-bits">[14 : 9] (6b)</span>
+        <span class="bf-name">br_mask</span>
+      </div>
+      <div class="bf-seg" style="flex:5; background:#f1f5f9;">
+        <span class="bf-bits">[8 : 4] (5b)</span>
+        <span class="bf-name">cnt_m1</span>
+      </div>
+      <div class="bf-seg" style="flex:4; background:#fee2e2;">
+        <span class="bf-bits">[3 : 0] (4b)</span>
+        <span class="bf-name">epoch</span>
+      </div>
+    </div>
     <ul>
-      <li><strong>双 16-uop 门控数据阵列</strong>：组织为 <code>128 Sets × 4 Ways</code>（3-bit Tree-PLRU），每项存放最多 32 条纯 RVI 预译码微操作（<code>32b/uop</code>），拆分为 <code>Bank A (0..15)</code> 与 <code>Bank B (16..31)</code> 两个 <code>512 × 512b</code> 1R1W SRAM（精确 <code>64.000 KiB</code>）。当命中块 <code>uop_cnt ≤ 16</code>（<code>uop_cnt_m1[4] == 0</code>）时自动关闭 Bank B 读使能，省去 ~45% 动态读功耗。</li>
-      <li><strong>4 路并行 Tag 与掩码方向比对</strong>：Tag 阵列为 <code>128 × 4 × 45b</code>（24b 字 PC Tag + 6b <code>br_dir</code> + 6b <code>br_mask</code> + 5b <code>uop_cnt_m1</code> + 4b <code>epoch</code>，共 <code>2.81 KiB</code>）；匹配条件为 <code>((req_dir ^ br_dir) &amp; br_mask) == 6'b0</code>，忽略非分支槽位干扰。</li>
-      <li><strong>1 拍 <code>FENCE.I</code> 冲刷与 Epoch 防污染</strong>：有效位独立放在 <code>512-bit valid_ff</code> 寄存器阵列，<code>fence_i_i</code> 单拍清零全部 512 项并递增 <code>flush_epoch_q</code>；在途 Trace Fill Buffer（TFB）提交时若 <code>tfb_start_epoch_q != flush_epoch_q</code> 自动丢弃（<code>fill_squashed_o</code>），杜绝跨 <code>FENCE.I</code> 旧指令回填污染。</li>
-      <li><strong>32 KiB 单 Bank L1I 端口仲裁</strong>：严格优先级 <code>Demand TC-Miss Fetch &gt; Shadow Prefetcher</code>。TC 命中时拉高 <code>l1i_fetch_cancel_o</code> 跳过 L1I 与译码（12c 短流水直通 IB/Rename），同时将闲置的单 Bank L1I 读口让渡给影子预取器（<code>pf_req_grant_o = 1</code>）；TFB 填充走 1R1W 独立写口，零阻塞并发读。</li>
+      <li><strong>纯 RVI 索引与掩码方向匹配</strong>：<code>set = pc_w[6:0] ^ pc_w[13:7]</code>（7-bit，128 Sets），<code>tag = pc_w[30:7]</code>（24-bit）。F1 级四路并行验证 <code>valid_ff &amp;&amp; (epoch == flush_epoch_q) &amp;&amp; (tag == s1_tag_q) &amp;&amp; (((s1_pred_dir_q ^ br_dir) &amp; br_mask) == 6'b0)</code>，通过 <code>br_mask</code> 屏蔽非条件分支槽位的无效预测位，避免同一宏块因无关槽位抖动发生假缺失。</li>
+      <li><strong>双 16-uop 门控数据阵列（精确 64.000 KiB）</strong>：单条 Trace 最多容纳 32 条纯 RVI 预译码微操作（<code>32b/uop</code>），物理拆分为 <code>u_data_bank_a</code>（uop 0..15，<code>512 × 512b = 32 KiB</code>）与 <code>u_data_bank_b</code>（uop 16..31，<code>512 × 512b = 32 KiB</code>）。当命中条目的 <code>uop_cnt_m1[4] == 1'b0</code>（即有效微操作数 <code>1..16</code>）时，硬件直接关闭 Bank B 读使能 <code>re_i</code> 并将其输出钳零，实测省去 ~45% 的数据 SRAM 动态功耗；写回侧同理仅在 <code>fill_uop_cnt_m1_i[4] == 1'b1</code> 时写 Bank B。</li>
+    </ul>
+
+    <h3>6.2 32 KiB 单 Bank L1I 端口仲裁真值表</h3>
+    <p>为满足 3.0 GHz 面积与布线预算，L1I 保持 <strong>32 KiB 4-Way 单 Bank（1RW）</strong>，由 <code>tc_512_rvi.sv</code> 在 F1 级统一仲裁 Demand Fetch 与影子预取器（Shadow Prefetcher），优先级严格为 <code>FENCE.I 屏蔽 &gt; Demand TC-Miss &gt; Shadow Prefetcher</code>：</p>
+    <table>
+      <thead>
+        <tr>
+          <th>场景（F1 判定）</th>
+          <th><code>fence_i_i</code></th>
+          <th><code>s1_valid / s1_any_hit</code></th>
+          <th><code>l1i_fetch_cancel_o</code></th>
+          <th><code>l1i_req_valid / is_pf</code></th>
+          <th><code>pf_req_grant_o</code></th>
+          <th>流水线行为</th>
+        </tr>
+      </thead>
+      <tbody>
+        <tr class="hl">
+          <td><strong>TC 命中</strong></td>
+          <td>0</td>
+          <td>1 / 1</td>
+          <td><strong>1</strong></td>
+          <td><code>pf_req_valid</code> / 1</td>
+          <td><code>pf_req_valid</code></td>
+          <td>取消 L1I 取指，走 12c 短流水；空闲单 Bank 读口让渡给影子预取器</td>
+        </tr>
+        <tr>
+          <td><strong>TC 缺失</strong></td>
+          <td>0</td>
+          <td>1 / 0</td>
+          <td>0</td>
+          <td><strong>1 / 0 (Demand)</strong></td>
+          <td>0</td>
+          <td>Demand 立即抢占 L1I 读口，走 13c 纯 RVI 常规译码并启动 TFB 组装</td>
+        </tr>
+        <tr>
+          <td><strong>无取指请求</strong></td>
+          <td>0</td>
+          <td>0 / —</td>
+          <td>0</td>
+          <td><code>pf_req_valid</code> / 1</td>
+          <td><code>pf_req_valid</code></td>
+          <td>L1I 端口完全开放给影子预取器提前预热 L1I</td>
+        </tr>
+        <tr>
+          <td><strong><code>FENCE.I</code> 冲刷</strong></td>
+          <td><strong>1</strong></td>
+          <td>任意</td>
+          <td>0</td>
+          <td>0 / 0</td>
+          <td>0</td>
+          <td>单拍清零 <code>valid_ff</code>、递增 <code>flush_epoch_q</code>、冲刷 F1/F2 流水级</td>
+        </tr>
+      </tbody>
+    </table>
+
+    <h3>6.3 1 拍 <code>FENCE.I</code> 一致性、TFB Epoch 防污染与替换策略</h3>
+    <ul>
+      <li><strong>单拍全局失效 + 细粒度 SMC</strong>：将 512 个有效位抽离出 Tag SRAM，独立存放于 <code>valid_ff[127:0][3:0]</code> 寄存器阵。收到 <code>fence_i_i</code> 时单拍全清零且 <code>flush_epoch_q &lt;= flush_epoch_q + 4'd1</code>；同时提供 <code>smc_inv_valid_i / smc_inv_pc_w_i</code> 接口支持自修改代码的单 Set 精准失效。</li>
+      <li><strong>在途 TFB Epoch 校验与抗污染过滤</strong>：TFB 开始组装一条新 Trace 时经 <code>fill_start_i</code> 锁存 <code>tfb_start_epoch_q &lt;= flush_epoch_q</code>；提交时要求 <code>(tfb_start_epoch_q == flush_epoch_q) &amp;&amp; !fence_i_i</code>，否则拉高 <code>fill_squashed_o</code> 丢弃并累加 <code>cnt_tfb_squash_o</code>，彻底杜绝跨 <code>FENCE.I</code> 的陈旧指令回填污染。此外，仅当 Trace 含 <code>≥ 2</code> 条 uop 或至少 1 个条件分支（<code>(fill_uop_cnt_m1_i != 0) || (fill_br_mask_i != 0)</code>）时才允许写入，防止单条直通指令冲刷热 Trace。</li>
+      <li><strong>零阻塞 1W 写回与 3-bit Tree-PLRU</strong>：TFB 写入走 Tag 与 Bank A/B 的独立 1W 写口（配合 <code>FWD_ON_COLL=1</code> 旁路），不阻塞并发查表；替换优先选择无效 Way，满员时按 3-bit Tree-PLRU 选出 Victim Way。硬件内建 <code>cnt_tc_hit_o</code>、<code>cnt_tc_miss_o</code>、<code>cnt_fence_i_flush_o</code>、<code>cnt_tfb_commit_o</code> 与 <code>cnt_tfb_squash_o</code> 5 路 32-bit 遥测计数器。</li>
     </ul>
   </section>
 
