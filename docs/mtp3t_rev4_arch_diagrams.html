@@ -1,0 +1,804 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>MTP-3T-TC-3G+ Rev 4.0 &amp; SEMANTAGE 交互式微架构图谱</title>
+<style>
+  :root {
+    --bg: #0b1020;
+    --bg-elev: #11182c;
+    --bg-card: #161f38;
+    --bg-card-hover: #1d2948;
+    --border: #273558;
+    --border-bright: #3b5284;
+    --text: #e6edf7;
+    --muted: #93a4c3;
+    --cyan: #38bdf8;
+    --cyan-bg: rgba(56, 189, 248, 0.12);
+    --amber: #f59e0b;
+    --amber-bg: rgba(245, 158, 11, 0.12);
+    --violet: #a78bfa;
+    --violet-bg: rgba(167, 139, 250, 0.13);
+    --emerald: #34d399;
+    --emerald-bg: rgba(52, 211, 153, 0.12);
+    --rose: #fb7185;
+    --rose-bg: rgba(251, 113, 133, 0.12);
+    --shadow: 0 12px 32px rgba(0, 0, 0, 0.35);
+  }
+  body.light {
+    --bg: #f4f7fb;
+    --bg-elev: #ffffff;
+    --bg-card: #ffffff;
+    --bg-card-hover: #f0f6ff;
+    --border: #d5dfee;
+    --border-bright: #93b4e4;
+    --text: #0f172a;
+    --muted: #475569;
+    --cyan: #0284c7;
+    --cyan-bg: rgba(2, 132, 199, 0.09);
+    --amber: #d97706;
+    --amber-bg: rgba(217, 119, 6, 0.09);
+    --violet: #7c3aed;
+    --violet-bg: rgba(124, 58, 237, 0.09);
+    --emerald: #059669;
+    --emerald-bg: rgba(5, 150, 105, 0.09);
+    --rose: #e11d48;
+    --rose-bg: rgba(225, 29, 72, 0.09);
+    --shadow: 0 8px 24px rgba(15, 23, 42, 0.08);
+  }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0;
+    background: var(--bg);
+    color: var(--text);
+    font-family: -apple-system, BlinkMacSystemFont, "PingFang SC", "Noto Sans SC", "Segoe UI", Roboto, sans-serif;
+    line-height: 1.55;
+    transition: background 0.2s, color 0.2s;
+  }
+  .wrap { max-width: 1320px; margin: 0 auto; padding: 24px 24px 64px; }
+
+  /* Header */
+  header {
+    display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between;
+    gap: 16px; padding-bottom: 18px; border-bottom: 1px solid var(--border); margin-bottom: 22px;
+  }
+  .title-block h1 { margin: 0 0 6px; font-size: 24px; letter-spacing: -0.02em; }
+  .title-block .sub { color: var(--muted); font-size: 13.5px; }
+  .header-actions { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; }
+  .pill-btn {
+    border: 1px solid var(--border-bright); background: var(--bg-card); color: var(--text);
+    padding: 8px 14px; border-radius: 999px; font-size: 13px; cursor: pointer; font-weight: 500;
+    transition: all 0.15s;
+  }
+  .pill-btn:hover { background: var(--bg-card-hover); border-color: var(--cyan); }
+  .pill-btn.active { background: var(--cyan-bg); border-color: var(--cyan); color: var(--cyan); }
+
+  /* KPI strip */
+  .kpi-grid {
+    display: grid; grid-template-columns: repeat(auto-fit, minmax(210px, 1fr));
+    gap: 14px; margin-bottom: 24px;
+  }
+  .kpi {
+    background: var(--bg-elev); border: 1px solid var(--border); border-radius: 14px;
+    padding: 14px 16px; box-shadow: var(--shadow);
+  }
+  .kpi .k-label { font-size: 12px; color: var(--muted); margin-bottom: 4px; }
+  .kpi .k-val { font-size: 22px; font-weight: 700; letter-spacing: -0.02em; }
+  .kpi .k-sub { font-size: 12px; color: var(--muted); margin-top: 2px; }
+  .c-cyan { color: var(--cyan); }
+  .c-amber { color: var(--amber); }
+  .c-violet { color: var(--violet); }
+  .c-emerald { color: var(--emerald); }
+
+  /* Tabs */
+  .tabs { display: flex; gap: 10px; margin-bottom: 18px; flex-wrap: wrap; }
+  .tab-btn {
+    padding: 10px 18px; border-radius: 10px; border: 1px solid var(--border);
+    background: var(--bg-elev); color: var(--muted); font-size: 14px; font-weight: 600;
+    cursor: pointer; transition: all 0.15s;
+  }
+  .tab-btn.active { background: var(--cyan-bg); color: var(--cyan); border-color: var(--cyan); }
+  .panel { display: none; }
+  .panel.active { display: block; }
+
+  /* Diagram container */
+  .diag-card {
+    background: var(--bg-elev); border: 1px solid var(--border); border-radius: 18px;
+    padding: 20px; box-shadow: var(--shadow); margin-bottom: 20px;
+  }
+  .diag-toolbar {
+    display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center;
+    gap: 12px; margin-bottom: 16px;
+  }
+  .diag-toolbar h2 { margin: 0; font-size: 17px; }
+  .mode-bar { display: flex; gap: 8px; flex-wrap: wrap; }
+  .mode-btn {
+    padding: 6px 12px; border-radius: 8px; border: 1px solid var(--border);
+    background: var(--bg-card); color: var(--muted); font-size: 12.5px; cursor: pointer;
+    transition: all 0.15s;
+  }
+  .mode-btn.active { border-color: var(--cyan); color: var(--cyan); background: var(--cyan-bg); font-weight: 600; }
+
+  .svg-stage {
+    width: 100%; overflow-x: auto; border-radius: 12px;
+    background: radial-gradient(circle at 20% 10%, rgba(56,189,248,0.05), transparent 45%),
+                radial-gradient(circle at 80% 90%, rgba(167,139,250,0.05), transparent 45%),
+                var(--bg);
+    border: 1px solid var(--border); padding: 12px;
+  }
+  svg.arch-svg { width: 100%; min-width: 1060px; height: auto; display: block; }
+
+  /* Interactive SVG styling */
+  .blk { cursor: pointer; transition: opacity 0.2s, filter 0.2s; }
+  .blk:hover rect.box { filter: brightness(1.12); stroke-width: 2.2; }
+  .blk.selected rect.box { stroke-width: 2.6; filter: drop-shadow(0 0 10px rgba(56,189,248,0.45)); }
+  .dimmed { opacity: 0.22; }
+  .wire { fill: none; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; transition: opacity 0.2s; }
+  .wire-hot { stroke: var(--cyan); stroke-width: 2.6; }
+  .wire-cold { stroke: var(--amber); stroke-width: 2.2; }
+  .wire-spe { stroke: var(--violet); stroke-width: 2; stroke-dasharray: 6 4; }
+  .wire-pf { stroke: var(--emerald); stroke-width: 2; stroke-dasharray: 5 4; }
+  .wire-redir { stroke: var(--rose); stroke-width: 1.8; stroke-dasharray: 4 4; }
+  .wire-base { stroke: var(--muted); stroke-width: 1.8; }
+
+  /* Inspector bar */
+  .inspector {
+    margin-top: 16px; background: var(--bg-card); border: 1px solid var(--border-bright);
+    border-radius: 12px; padding: 16px 18px; display: grid;
+    grid-template-columns: 1.4fr 2fr 1.2fr; gap: 16px; align-items: start;
+  }
+  @media (max-width: 860px) { .inspector { grid-template-columns: 1fr; } }
+  .insp-title { font-size: 16px; font-weight: 700; margin: 0 0 4px; }
+  .insp-rtl { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 12.5px; color: var(--cyan); }
+  .insp-desc { font-size: 13.5px; color: var(--text); margin: 0; }
+  .insp-meta { display: flex; flex-direction: column; gap: 6px; font-size: 12.5px; color: var(--muted); }
+  .badge {
+    display: inline-block; padding: 2px 8px; border-radius: 6px; font-size: 11.5px; font-weight: 600;
+    margin-right: 6px;
+  }
+  .b-cyan { background: var(--cyan-bg); color: var(--cyan); }
+  .b-amber { background: var(--amber-bg); color: var(--amber); }
+  .b-violet { background: var(--violet-bg); color: var(--violet); }
+  .b-emerald { background: var(--emerald-bg); color: var(--emerald); }
+  .b-rose { background: var(--rose-bg); color: var(--rose); }
+
+  /* Tables & Bars */
+  .two-col { display: grid; grid-template-columns: 1fr 1fr; gap: 18px; }
+  @media (max-width: 960px) { .two-col { grid-template-columns: 1fr; } }
+  table { width: 100%; border-collapse: collapse; font-size: 13px; }
+  th, td { padding: 9px 10px; border-bottom: 1px solid var(--border); text-align: right; }
+  th:first-child, td:first-child { text-align: left; }
+  th { color: var(--muted); font-weight: 600; font-size: 12px; background: rgba(148,163,184,0.06); }
+  tr.hl td { background: var(--cyan-bg); font-weight: 600; }
+  tr.ok td { background: var(--emerald-bg); font-weight: 600; }
+  .mono { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; }
+
+  /* STA Waterfall bars */
+  .sta-row { display: grid; grid-template-columns: 230px 1fr 115px; gap: 12px; align-items: center; margin-bottom: 10px; font-size: 13px; }
+  .sta-track { height: 22px; background: var(--bg); border: 1px solid var(--border); border-radius: 6px; position: relative; overflow: hidden; display: flex; }
+  .sta-seg { height: 100%; display: flex; align-items: center; justify-content: center; font-size: 10.5px; color: #fff; font-weight: 600; white-space: nowrap; overflow: hidden; }
+  .sta-limit { position: absolute; top: 0; bottom: 0; left: 93.125%; width: 2px; background: var(--rose); z-index: 5; }
+  .legend { display: flex; gap: 16px; flex-wrap: wrap; font-size: 12px; color: var(--muted); margin-bottom: 12px; }
+  .legend span { display: inline-flex; align-items: center; gap: 6px; }
+  .dot { width: 10px; height: 10px; border-radius: 3px; display: inline-block; }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <header>
+    <div class="title-block">
+      <h1>MTP-3T-TC-3G+ Rev 4.0 &amp; SEMANTAGE 交互式微架构图谱</h1>
+      <div class="sub">3.0 GHz RV64 独立前端 · 默认开启冷路径 RVC 隔离（RVA23-Ready）· 64 项全相联 Sv39 ITLB · 17 文件 RTL 280/280 端口静态闭环</div>
+    </div>
+    <div class="header-actions">
+      <button class="pill-btn" onclick="document.body.classList.toggle('light')">切换 明/暗 主题</button>
+    </div>
+  </header>
+
+  <div class="kpi-grid">
+    <div class="kpi">
+      <div class="k-label">CBP2025 全 8 Trace 几何均值 IBuf IPC</div>
+      <div class="k-val c-cyan">6.3978 IPC</div>
+      <div class="k-sub">相对香山 V3 <b>+52.30%</b> · 云端 3 Trace <b>+32.19%</b></div>
+    </div>
+    <div class="kpi">
+      <div class="k-label">固化 SEMANTAGE-192 (SPEC06 6 负载)</div>
+      <div class="k-val c-violet">-2.19% Geomean</div>
+      <div class="k-sub">净消除 <b>821,526</b> 次误预测 · 128.1 misp/bit</div>
+    </div>
+    <div class="kpi">
+      <div class="k-label">固化 SEMANTAGE-64 (63.869 KiB)</div>
+      <div class="k-val c-emerald">-1,400 bits 更小</div>
+      <div class="k-sub">全 6 负载 -0.75% · perl+gcc 收益为 TAGE+RAS <b>3.18×</b></div>
+    </div>
+    <div class="kpi">
+      <div class="k-label">7nm (TSMC N7 SSG) 解析 Fmax</div>
+      <div class="k-val c-amber">≈ 3.06 GHz</div>
+      <div class="k-sub">瓶颈 S0→S1 (292/298 ps) · RVC/FA-ITLB <b>+0 ps</b></div>
+    </div>
+  </div>
+
+  <div class="tabs">
+    <button class="tab-btn active" onclick="switchTab('tab-fe', this)">① MTP-3T-TC-3G+ Rev 4.0 前端总架构图</button>
+    <button class="tab-btn" onclick="switchTab('tab-sem', this)">② SEMANTAGE-192 分支预测器架构与实测</button>
+    <button class="tab-btn" onclick="switchTab('tab-sta', this)">③ 7nm N7 分级时序瀑布图 &amp; 对比总表</button>
+  </div>
+
+  <!-- ===================== TAB 1: FULL FRONTEND ===================== -->
+  <div id="tab-fe" class="panel active">
+    <div class="diag-card">
+      <div class="diag-toolbar">
+        <h2>MTP-3T-TC-3G+ Rev 4.0 完整前端微架构（点击任意模块查看 RTL 与 7nm 时序）</h2>
+        <div class="mode-bar">
+          <button class="mode-btn active" onclick="setFeMode('all', this)">全路径总览</button>
+          <button class="mode-btn" onclick="setFeMode('hot', this)">TC-512 12c 热路径</button>
+          <button class="mode-btn" onclick="setFeMode('cold', this)">冷路径 + RVC (14c)</button>
+          <button class="mode-btn" onclick="setFeMode('pf', this)">Mode C 预取 &amp; 重定向</button>
+        </div>
+      </div>
+
+      <div class="svg-stage">
+        <svg class="arch-svg" viewBox="0 0 1200 620" xmlns="http://www.w3.org/2000/svg">
+          <defs>
+            <marker id="arr-cyan" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="7" markerHeight="7" orient="auto">
+              <path d="M0,1 L9,5 L0,9 z" fill="#38bdf8"/>
+            </marker>
+            <marker id="arr-amber" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="7" markerHeight="7" orient="auto">
+              <path d="M0,1 L9,5 L0,9 z" fill="#f59e0b"/>
+            </marker>
+            <marker id="arr-violet" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="7" markerHeight="7" orient="auto">
+              <path d="M0,1 L9,5 L0,9 z" fill="#a78bfa"/>
+            </marker>
+            <marker id="arr-emerald" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="7" markerHeight="7" orient="auto">
+              <path d="M0,1 L9,5 L0,9 z" fill="#34d399"/>
+            </marker>
+            <marker id="arr-rose" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="7" markerHeight="7" orient="auto">
+              <path d="M0,1 L9,5 L0,9 z" fill="#fb7185"/>
+            </marker>
+            <marker id="arr-muted" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="7" markerHeight="7" orient="auto">
+              <path d="M0,1 L9,5 L0,9 z" fill="#93a4c3"/>
+            </marker>
+          </defs>
+
+          <!-- Zone Backgrounds -->
+          <rect x="14" y="14" width="386" height="398" rx="14" fill="rgba(56,189,248,0.04)" stroke="#273558" stroke-dasharray="6 4"/>
+          <text x="28" y="36" fill="#38bdf8" font-size="12" font-weight="700">BPU 预测与超前控制平面 (S0 / S1 / S2 / S3 + FTQ)</text>
+
+          <rect x="422" y="14" width="528" height="148" rx="14" fill="rgba(56,189,248,0.06)" stroke="#38bdf8" stroke-opacity="0.45"/>
+          <text x="438" y="36" fill="#38bdf8" font-size="12" font-weight="700">HOT PATH · TC-512 解码追踪缓存热路径（纯 32-bit 定长 · 12c 恢复 · 旁路 ITLB/L1I/RVC/译码）</text>
+
+          <rect x="422" y="182" width="528" height="230" rx="14" fill="rgba(245,158,11,0.05)" stroke="#f59e0b" stroke-opacity="0.45"/>
+          <text x="438" y="204" fill="#f59e0b" font-size="12" font-weight="700">COLD PATH · RVA23 兼容冷路径（64e FA ITLB + 32K L1I + 1c RVC 展开 · 14c 恢复）</text>
+
+          <rect x="14" y="432" width="936" height="172" rx="14" fill="rgba(52,211,153,0.04)" stroke="#273558" stroke-dasharray="6 4"/>
+          <text x="28" y="454" fill="#34d399" font-size="12" font-weight="700">SIDEBAND · Mode C 影子预取器 + 预译码纠错/SPE 语义回馈 + 外部 L2 / PTW 总线</text>
+
+          <rect x="970" y="14" width="216" height="590" rx="14" fill="rgba(167,139,250,0.05)" stroke="#273558"/>
+          <text x="984" y="36" fill="#a78bfa" font-size="12" font-weight="700">DECODE / TFB / IBUF</text>
+
+          <!-- ===== WIRES ===== -->
+          <!-- S0/S1 -> S2 -->
+          <path class="wire wire-hot fe-hot fe-cold" d="M 196 112 L 222 112" marker-end="url(#arr-cyan)"/>
+          <!-- S0/S1 0-bubble loop -->
+          <path class="wire wire-hot fe-hot" d="M 110 64 L 110 48 L 46 48 L 46 112 L 32 112" stroke-opacity="0.7"/>
+          <text x="52" y="59" fill="#38bdf8" font-size="10.5">0-bubble S1→S0 (292ps)</text>
+
+          <!-- S2 -> S3 -->
+          <path class="wire wire-base fe-hot fe-cold" d="M 304 160 L 304 186" marker-end="url(#arr-muted)"/>
+          <!-- S1/S2 -> FTQ -->
+          <path class="wire wire-base fe-hot fe-cold" d="M 112 160 L 112 296" marker-end="url(#arr-muted)"/>
+          <!-- S3 -> FTQ -->
+          <path class="wire wire-spe fe-hot fe-cold" d="M 222 240 L 196 240 L 196 340 L 222 340" marker-end="url(#arr-violet)"/>
+
+          <!-- FTQ / S1 -> TC-512 (HOT) -->
+          <path class="wire wire-hot fe-hot" d="M 386 112 L 444 112" marker-end="url(#arr-cyan)"/>
+          <text x="394" y="104" fill="#38bdf8" font-size="10.5">TC 查询</text>
+
+          <!-- TC-512 -> IBuf (HOT 12c) -->
+          <path class="wire wire-hot fe-hot" d="M 926 102 L 990 102 L 990 256 L 996 256" marker-end="url(#arr-cyan)"/>
+          <text x="860" y="64" fill="#38bdf8" font-size="11" font-weight="600">Bank A+B (至多 32 uops) → 12c 直通 IBuf</text>
+
+          <!-- FTQ -> FA ITLB & L1I (COLD) -->
+          <path class="wire wire-cold fe-cold" d="M 386 340 L 410 340 L 410 258 L 444 258" marker-end="url(#arr-amber)"/>
+          <path class="wire wire-cold fe-cold" d="M 410 258 L 410 354 L 444 354" marker-end="url(#arr-amber)"/>
+          <text x="392" y="330" fill="#f59e0b" font-size="10.5">TC Miss</text>
+
+          <!-- FA ITLB -> L1I PPN -->
+          <path class="wire wire-cold fe-cold" d="M 544 294 L 544 314" marker-end="url(#arr-amber)"/>
+          <!-- L1I -> RVC Expander -->
+          <path class="wire wire-cold fe-cold" d="M 650 354 L 690 354" marker-end="url(#arr-amber)"/>
+          <text x="653" y="346" fill="#f59e0b" font-size="10">64B</text>
+
+          <!-- RVC Expander -> 16w Decode -->
+          <path class="wire wire-cold fe-cold" d="M 926 354 L 986 354 L 986 144 L 996 144" marker-end="url(#arr-amber)"/>
+          <!-- RVC Expander -> Predec FB -->
+          <path class="wire wire-cold fe-cold fe-pf" d="M 808 394 L 808 468" marker-end="url(#arr-amber)"/>
+          <!-- Predec -> SPE & S0 Redirect -->
+          <path class="wire wire-spe fe-cold fe-pf" d="M 690 520 L 304 520 L 304 282" marker-end="url(#arr-violet)"/>
+          <text x="415" y="512" fill="#a78bfa" font-size="10.5">SPE 语义特征 (SLT/Load/Call-Ret) → S3</text>
+
+          <!-- Decode -> TFB -> TC-512 -->
+          <path class="wire wire-cold fe-cold" d="M 1078 190 L 1078 214" marker-end="url(#arr-amber)"/>
+          <path class="wire wire-hot fe-cold fe-hot" d="M 1078 308 L 1078 336" marker-end="url(#arr-cyan)"/>
+          <path class="wire wire-cold fe-cold" d="M 996 486 L 960 486 L 960 124 L 932 124" marker-end="url(#arr-amber)"/>
+          <text x="900" y="148" fill="#f59e0b" font-size="10">TFB 自动提交热轨迹 →</text>
+
+          <!-- Mode C Shadow PF -> L1I & FA ITLB -->
+          <path class="wire wire-pf fe-pf" d="M 276 520 L 352 520 L 352 380 L 444 380" marker-end="url(#arr-emerald)"/>
+          <path class="wire wire-pf fe-pf" d="M 352 380 L 352 278 L 444 278" marker-end="url(#arr-emerald)"/>
+          <text x="284" y="492" fill="#34d399" font-size="10.5">Hop 1–3 L1I / 门控 ITLB</text>
+
+          <!-- Backend Redirect bus -->
+          <path class="wire wire-redir fe-pf" d="M 1078 584 L 1078 600 L 82 600 L 82 164" marker-end="url(#arr-rose)"/>
+          <text x="470" y="594" fill="#fb7185" font-size="11">BE Redirect / Commit 训练反馈 + FENCE.I / SFENCE.VMA 一致性冲刷</text>
+
+          <!-- ===== BLOCKS ===== -->
+          <!-- S0/S1 -->
+          <g class="blk fe-hot fe-cold fe-pf" data-id="s0s1" onclick="selectFe('s0s1')">
+            <rect class="box" x="32" y="64" width="164" height="96" rx="12" fill="#161f38" stroke="#38bdf8" stroke-width="1.8"/>
+            <text x="114" y="92" text-anchor="middle" fill="#e6edf7" font-size="14" font-weight="700">S0 / S1 预测核</text>
+            <text x="114" y="114" text-anchor="middle" fill="#38bdf8" font-size="11.5">uFTB-512 (2路)</text>
+            <text x="114" y="132" text-anchor="middle" fill="#93a4c3" font-size="11">3.5 KiB S1 Mini-TAGE</text>
+            <text x="114" y="149" text-anchor="middle" fill="#fb7185" font-size="10.5">关键路径 292ps (+6ps)</text>
+          </g>
+
+          <!-- S2 MainFTB -->
+          <g class="blk fe-hot fe-cold" data-id="s2" onclick="selectFe('s2')">
+            <rect class="box" x="224" y="64" width="162" height="96" rx="12" fill="#161f38" stroke="#3b5284" stroke-width="1.5"/>
+            <text x="305" y="92" text-anchor="middle" fill="#e6edf7" font-size="14" font-weight="700">S2 MainFTB-8K</text>
+            <text x="305" y="114" text-anchor="middle" fill="#93a4c3" font-size="11.5">2048×4 宏块目标</text>
+            <text x="305" y="132" text-anchor="middle" fill="#93a4c3" font-size="11">3-Taken 32I/6C 128B</text>
+            <text x="305" y="149" text-anchor="middle" fill="#34d399" font-size="10.5">282ps (+16ps)</text>
+          </g>
+
+          <!-- S3 SEMANTAGE Core -->
+          <g class="blk fe-hot fe-cold fe-pf" data-id="s3" onclick="selectFe('s3')">
+            <rect class="box" x="224" y="188" width="162" height="92" rx="12" fill="#161f38" stroke="#a78bfa" stroke-width="1.8"/>
+            <text x="305" y="214" text-anchor="middle" fill="#e6edf7" font-size="13.5" font-weight="700">S3 SEMANTAGE 核</text>
+            <text x="305" y="234" text-anchor="middle" fill="#a78bfa" font-size="11">SPE + SemITTAGE-4K</text>
+            <text x="305" y="252" text-anchor="middle" fill="#93a4c3" font-size="11">2项 ASB 1R1W + 32-RAS</text>
+            <text x="305" y="269" text-anchor="middle" fill="#34d399" font-size="10.5">288ps (+10ps)</text>
+          </g>
+
+          <!-- 64-Entry FTQ -->
+          <g class="blk fe-hot fe-cold fe-pf" data-id="ftq" onclick="selectFe('ftq')">
+            <rect class="box" x="32" y="298" width="354" height="96" rx="12" fill="#161f38" stroke="#3b5284" stroke-width="1.5"/>
+            <text x="209" y="324" text-anchor="middle" fill="#e6edf7" font-size="14" font-weight="700">64 项解耦超前 FTQ (rvi_ftq_64)</text>
+            <text x="209" y="346" text-anchor="middle" fill="#93a4c3" font-size="11.5">每项 128B 宏块 (≤32 指令) · 存储 pc_w / ckpt / ras_tos</text>
+            <text x="209" y="366" text-anchor="middle" fill="#38bdf8" font-size="11">精确回滚优先级：BE &gt; Predec &gt; S3 &gt; S2 · 驱动 4 块 FDIP</text>
+          </g>
+
+          <!-- TC-512 -->
+          <g class="blk fe-hot" data-id="tc512" onclick="selectFe('tc512')">
+            <rect class="box" x="446" y="54" width="480" height="92" rx="12" fill="#142842" stroke="#38bdf8" stroke-width="2"/>
+            <text x="686" y="82" text-anchor="middle" fill="#e6edf7" font-size="15" font-weight="700">TC-512 解码追踪缓存 (64 KiB · 512 项 4 路双 Bank)</text>
+            <text x="686" y="104" text-anchor="middle" fill="#38bdf8" font-size="12">Bank A (16×32b) + Bank B (16×32b) · 100% 固定 32-bit 微操作 · 零 RVC 污染</text>
+            <text x="686" y="126" text-anchor="middle" fill="#93a4c3" font-size="11.5">F1 Tag+Data SRAM 268ps (+30ps) · 支持 FENCE.I / SMC 精准失效</text>
+          </g>
+
+          <!-- 64e FA ITLB -->
+          <g class="blk fe-cold fe-pf" data-id="itlb" onclick="selectFe('itlb')">
+            <rect class="box" x="446" y="218" width="204" height="76" rx="12" fill="#161f38" stroke="#f59e0b" stroke-width="1.8"/>
+            <text x="548" y="242" text-anchor="middle" fill="#e6edf7" font-size="13.5" font-weight="700">64 项全相联 L1 ITLB</text>
+            <text x="548" y="262" text-anchor="middle" fill="#f59e0b" font-size="11">Sv39 CAM + 63b Tree-PLRU</text>
+            <text x="548" y="280" text-anchor="middle" fill="#34d399" font-size="10.5">Rev 4.0 · 244ps (+54ps)</text>
+          </g>
+
+          <!-- 32K L1I -->
+          <g class="blk fe-cold fe-pf" data-id="l1i" onclick="selectFe('l1i')">
+            <rect class="box" x="446" y="316" width="204" height="78" rx="12" fill="#161f38" stroke="#f59e0b" stroke-width="1.5"/>
+            <text x="548" y="341" text-anchor="middle" fill="#e6edf7" font-size="13.5" font-weight="700">32 KiB 4 路 L1I + 4-MSHR</text>
+            <text x="548" y="361" text-anchor="middle" fill="#93a4c3" font-size="11">单 Bank 64B/cyc · VIPT 并行</text>
+            <text x="548" y="379" text-anchor="middle" fill="#34d399" font-size="10.5">249ps (+49ps)</text>
+          </g>
+
+          <!-- Cold-Path RVC Expander -->
+          <g class="blk fe-cold" data-id="rvc" onclick="selectFe('rvc')">
+            <rect class="box" x="692" y="218" width="234" height="176" rx="12" fill="#231d14" stroke="#f59e0b" stroke-width="2"/>
+            <text x="809" y="248" text-anchor="middle" fill="#e6edf7" font-size="14" font-weight="700">冷路径 RV64C 展开器</text>
+            <text x="809" y="268" text-anchor="middle" fill="#f59e0b" font-size="11.5">rvi_c_expander (默认 csr_rvc_en=1)</text>
+            <text x="809" y="294" text-anchor="middle" fill="#93a4c3" font-size="11">• 5 级 Kogge-Stone 并行前缀扫描</text>
+            <text x="809" y="314" text-anchor="middle" fill="#93a4c3" font-size="11">• 1 项跨 64B 行残余半字缓冲</text>
+            <text x="809" y="334" text-anchor="middle" fill="#93a4c3" font-size="11">• Q0/Q1/Q2 16→32 规范展开</text>
+            <text x="809" y="358" text-anchor="middle" fill="#34d399" font-size="11" font-weight="600">1 拍流水 · 238ps (+60ps)</text>
+            <text x="809" y="378" text-anchor="middle" fill="#93a4c3" font-size="10.5">冷路径 13c→14c · 热路径零扰动</text>
+          </g>
+
+          <!-- Mode C Shadow PF -->
+          <g class="blk fe-pf" data-id="modec" onclick="selectFe('modec')">
+            <rect class="box" x="32" y="470" width="244" height="106" rx="12" fill="#132624" stroke="#34d399" stroke-width="1.8"/>
+            <text x="154" y="496" text-anchor="middle" fill="#e6edf7" font-size="13.5" font-weight="700">Mode C 影子预取器 (10.22 KiB)</text>
+            <text x="154" y="518" text-anchor="middle" fill="#34d399" font-size="11">Macro-Twig 512×4 · 提前 1–6 跳</text>
+            <text x="154" y="538" text-anchor="middle" fill="#93a4c3" font-size="11">Hop 1–3 写 L1I · Hop 1–6 写 L2I/STLB</text>
+            <text x="154" y="558" text-anchor="middle" fill="#93a4c3" font-size="10.5">256 窗 TC&lt;85.15% 门控 Hop 1–2 ITLB</text>
+          </g>
+
+          <!-- Predecode FB -->
+          <g class="blk fe-cold fe-pf" data-id="predec" onclick="selectFe('predec')">
+            <rect class="box" x="692" y="470" width="234" height="106" rx="12" fill="#161f38" stroke="#a78bfa" stroke-width="1.5"/>
+            <text x="809" y="496" text-anchor="middle" fill="#e6edf7" font-size="13.5" font-weight="700">16 通道预译码反馈</text>
+            <text x="809" y="518" text-anchor="middle" fill="#a78bfa" font-size="11">rvi_predec_fb</text>
+            <text x="809" y="538" text-anchor="middle" fill="#93a4c3" font-size="11">Missed-JAL 早期重定向 + FTB 自愈</text>
+            <text x="809" y="558" text-anchor="middle" fill="#93a4c3" font-size="11">向 S3 提取 SPE 语义特征</text>
+          </g>
+
+          <!-- 16w Decode -->
+          <g class="blk fe-cold" data-id="decode" onclick="selectFe('decode')">
+            <rect class="box" x="996" y="64" width="166" height="126" rx="12" fill="#161f38" stroke="#a78bfa" stroke-width="1.5"/>
+            <text x="1079" y="96" text-anchor="middle" fill="#e6edf7" font-size="13.5" font-weight="700">16 宽纯 RVI 译码</text>
+            <text x="1079" y="118" text-anchor="middle" fill="#93a4c3" font-size="11">输入已规范为 32-bit</text>
+            <text x="1079" y="138" text-anchor="middle" fill="#93a4c3" font-size="11">非法指令异常检测</text>
+            <text x="1079" y="162" text-anchor="middle" fill="#34d399" font-size="10.5">218ps (+80ps)</text>
+          </g>
+
+          <!-- 64-Entry IBuf -->
+          <g class="blk fe-hot fe-cold" data-id="ibuf" onclick="selectFe('ibuf')">
+            <rect class="box" x="996" y="216" width="166" height="92" rx="12" fill="#161f38" stroke="#38bdf8" stroke-width="1.8"/>
+            <text x="1079" y="244" text-anchor="middle" fill="#e6edf7" font-size="13.5" font-weight="700">64 项双路径 IBuf</text>
+            <text x="1079" y="264" text-anchor="middle" fill="#38bdf8" font-size="11">16 uop/cyc 入队口</text>
+            <text x="1079" y="284" text-anchor="middle" fill="#93a4c3" font-size="11">TC 命中优先 · 未重写</text>
+          </g>
+
+          <!-- Auto TFB -->
+          <g class="blk fe-cold" data-id="tfb" onclick="selectFe('tfb')">
+            <rect class="box" x="996" y="438" width="166" height="92" rx="12" fill="#161f38" stroke="#f59e0b" stroke-width="1.5"/>
+            <text x="1079" y="466" text-anchor="middle" fill="#e6edf7" font-size="13.5" font-weight="700">硬件自动 TFB</text>
+            <text x="1079" y="486" text-anchor="middle" fill="#f59e0b" font-size="11">32 uop 宏块组装</text>
+            <text x="1079" y="506" text-anchor="middle" fill="#93a4c3" font-size="11">自动提交写入 TC-512</text>
+          </g>
+
+          <!-- 8w Dispatch -->
+          <g class="blk fe-hot fe-cold fe-pf" data-id="disp" onclick="selectFe('disp')">
+            <rect class="box" x="996" y="338" width="166" height="72" rx="12" fill="#1e293b" stroke="#93a4c3" stroke-width="1.5"/>
+            <text x="1079" y="366" text-anchor="middle" fill="#e6edf7" font-size="13.5" font-weight="700">8 宽 Rename/ROB</text>
+            <text x="1079" y="388" text-anchor="middle" fill="#93a4c3" font-size="11">disp_valid/uop/ftq_idx</text>
+          </g>
+        </svg>
+      </div>
+
+      <!-- Live Inspector -->
+      <div class="inspector" id="fe-inspector">
+        <div>
+          <div class="insp-title" id="insp-title">S0 / S1 零气泡预测核</div>
+          <div class="insp-rtl" id="insp-rtl">rtl/mtp3t_fe_3g_plus_top.sv · s1_mtage_3k.sv</div>
+        </div>
+        <p class="insp-desc" id="insp-desc">2 路 uFTB-512 与 3.500 KiB 单拍 S1 Mini-TAGE（T1: 10b, T2: 28b）并行查询，S1 直接驱动下一拍 s0_pc_w_d 实现真 0 气泡连续取指；全前端 7nm 主频唯一瓶颈所在，Rev 4.0 对此零扰动。</p>
+        <div class="insp-meta" id="insp-meta">
+          <div><span class="badge b-rose">7nm STA</span> 292 ps / 298 ps (+6 ps) · ≈ 3.06 GHz</div>
+          <div><span class="badge b-cyan">吞吐粒度</span> 3-Taken 32I/6C 宏块 (128B/项)</div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- ===================== TAB 2: SEMANTAGE BPU ===================== -->
+  <div id="tab-sem" class="panel">
+    <div class="diag-card">
+      <div class="diag-toolbar">
+        <h2>固化分支预测器：SEMANTAGE-192（191.192 KiB）内部微架构图</h2>
+        <div class="legend" style="margin:0;">
+          <span><i class="dot" style="background:var(--violet)"></i>SPE 译码期语义引擎（零后端值旁路）</span>
+          <span><i class="dot" style="background:var(--cyan)"></i>40-Bank 密集 TAGE 方向核</span>
+          <span><i class="dot" style="background:var(--emerald)"></i>精简 Loop + 独立 32-RAS</span>
+        </div>
+      </div>
+
+      <div class="svg-stage">
+        <svg class="arch-svg" viewBox="0 0 1200 440" xmlns="http://www.w3.org/2000/svg">
+          <defs>
+            <marker id="s-cyan" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0,1 L9,5 L0,9 z" fill="#38bdf8"/></marker>
+            <marker id="s-violet" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0,1 L9,5 L0,9 z" fill="#a78bfa"/></marker>
+            <marker id="s-emerald" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0,1 L9,5 L0,9 z" fill="#34d399"/></marker>
+          </defs>
+
+          <!-- SPE Zone -->
+          <rect x="18" y="18" width="760" height="186" rx="14" fill="rgba(167,139,250,0.06)" stroke="#a78bfa" stroke-opacity="0.5"/>
+          <text x="34" y="40" fill="#a78bfa" font-size="12.5" font-weight="700">SPE · Semantic Provenance Engine（纯译码期元数据 · 零 ALU/LoadQueue 值旁路）</text>
+
+          <!-- PPU -->
+          <rect x="34" y="56" width="234" height="132" rx="12" fill="#161f38" stroke="#a78bfa" stroke-width="1.6"/>
+          <text x="151" y="80" text-anchor="middle" fill="#e6edf7" font-size="13.5" font-weight="700">PPU 生产者溯源单元</text>
+          <text x="151" y="100" text-anchor="middle" fill="#a78bfa" font-size="11">仅 68B 状态：reg_prod[32]×16b</text>
+          <text x="151" y="120" text-anchor="middle" fill="#93a4c3" font-size="11">• PC 指纹 (9b) + 操作类 (2b)</text>
+          <text x="151" y="138" text-anchor="middle" fill="#93a4c3" font-size="11">• 源操作数继承 (2b) + Load 链污点</text>
+          <text x="151" y="156" text-anchor="middle" fill="#93a4c3" font-size="11">• rv_slt_mask[32b] 无标志位 SLT</text>
+          <text x="151" y="176" text-anchor="middle" fill="#38bdf8" font-size="10.5">→ 3 张语义 GEHL 表 {60, 32, 16}</text>
+
+          <!-- CRCU -->
+          <rect x="284" y="56" width="234" height="132" rx="12" fill="#161f38" stroke="#a78bfa" stroke-width="1.6"/>
+          <text x="401" y="80" text-anchor="middle" fill="#e6edf7" font-size="13.5" font-weight="700">CRCU 调用栈上下文单元</text>
+          <text x="401" y="100" text-anchor="middle" fill="#a78bfa" font-size="11">call_stack[8]×12b + call_hist[28b]</text>
+          <text x="401" y="124" text-anchor="middle" fill="#93a4c3" font-size="11">• 追踪函数调用深度与调用点指纹</text>
+          <text x="401" y="144" text-anchor="middle" fill="#34d399" font-size="11" font-weight="600">• RET → a0 (x10) 污点注入</text>
+          <text x="401" y="164" text-anchor="middle" fill="#93a4c3" font-size="11">下游分支直接关联返回值来源调用点</text>
+
+          <!-- IFFU -->
+          <rect x="534" y="56" width="228" height="132" rx="12" fill="#161f38" stroke="#a78bfa" stroke-width="1.6"/>
+          <text x="648" y="80" text-anchor="middle" fill="#e6edf7" font-size="13.5" font-weight="700">IFFU 间接流融合单元</text>
+          <text x="648" y="100" text-anchor="middle" fill="#a78bfa" font-size="11">SEMANTAGE-192 专属 (64K 省略)</text>
+          <text x="648" y="124" text-anchor="middle" fill="#93a4c3" font-size="11">• 融合全局方向历史 + 折叠间接目标</text>
+          <text x="648" y="144" text-anchor="middle" fill="#93a4c3" font-size="11">• 捕获虚函数/Switch/函数指针关联</text>
+          <text x="648" y="166" text-anchor="middle" fill="#38bdf8" font-size="10.5">→ 3 张融合表 (FNB=3, LOGFNB=10)</text>
+
+          <!-- Capacity-Aware Bank-Dense TAGE -->
+          <rect x="18" y="230" width="520" height="186" rx="14" fill="rgba(56,189,248,0.07)" stroke="#38bdf8" stroke-width="2"/>
+          <text x="36" y="258" fill="#38bdf8" font-size="14.5" font-weight="700">Capacity-Aware Bank-Dense TAGE 方向核（1,313,837 bits）</text>
+          <rect x="36" y="276" width="150" height="120" rx="10" fill="#161f38" stroke="#3b5284"/>
+          <text x="111" y="302" text-anchor="middle" fill="#e6edf7" font-size="12.5" font-weight="700">基预测器 Base</text>
+          <text x="111" y="324" text-anchor="middle" fill="#93a4c3" font-size="11">LOGB 18→15 瘦身</text>
+          <text x="111" y="344" text-anchor="middle" fill="#93a4c3" font-size="11">释放冗余双峰空间</text>
+          <text x="111" y="368" text-anchor="middle" fill="#38bdf8" font-size="11">反哺 40-Bank 扩编</text>
+
+          <rect x="200" y="276" width="320" height="120" rx="10" fill="#142842" stroke="#38bdf8"/>
+          <text x="360" y="302" text-anchor="middle" fill="#e6edf7" font-size="13" font-weight="700">40-Bank 几何历史表（30 → 40 Banks, +33.3%）</text>
+          <text x="360" y="324" text-anchor="middle" fill="#38bdf8" font-size="11.5">15 低历史 Bank + 25 高历史 Bank · 9-bit 紧凑 Tag</text>
+          <text x="360" y="346" text-anchor="middle" fill="#93a4c3" font-size="11">容量感知历史跨度律：64K 收缩 (5, 2000) / 192K 保持 (6, 3000)</text>
+          <text x="360" y="368" text-anchor="middle" fill="#34d399" font-size="11">Provider + Altpred + 动态 UseAlt 选择</text>
+
+          <!-- Trimmed Loop + Independent RAS -->
+          <rect x="566" y="230" width="212" height="84" rx="12" fill="#132624" stroke="#34d399" stroke-width="1.6"/>
+          <text x="672" y="256" text-anchor="middle" fill="#e6edf7" font-size="13" font-weight="700">精简 Loop 覆盖器</text>
+          <text x="672" y="276" text-anchor="middle" fill="#34d399" font-size="11">LOGL 8→6 裁减 75%</text>
+          <text x="672" y="296" text-anchor="middle" fill="#93a4c3" font-size="10.5">仅 2,496 bits (占 0.16%)</text>
+
+          <rect x="566" y="332" width="212" height="84" rx="12" fill="#161f38" stroke="#3b5284" stroke-width="1.6"/>
+          <text x="672" y="358" text-anchor="middle" fill="#e6edf7" font-size="13" font-weight="700">独立 32 项硬件 RAS</text>
+          <text x="672" y="378" text-anchor="middle" fill="#38bdf8" font-size="11">0.0119 MPKI (1.123 亿返回)</text>
+          <text x="672" y="398" text-anchor="middle" fill="#93a4c3" font-size="10.5">与方向预测彻底解耦</text>
+
+          <!-- Final Fusion Adder -->
+          <rect x="836" y="94" width="344" height="236" rx="16" fill="#1a1836" stroke="#a78bfa" stroke-width="2.2"/>
+          <text x="1008" y="128" text-anchor="middle" fill="#e6edf7" font-size="15.5" font-weight="700">S3 语义融合加法树</text>
+          <text x="1008" y="152" text-anchor="middle" fill="#a78bfa" font-size="12">并行查表 · 仅增 +3 项输入（零主频损失）</text>
+          <rect x="862" y="172" width="292" height="64" rx="10" fill="#11182c" stroke="#3b5284"/>
+          <text x="1008" y="198" text-anchor="middle" fill="#38bdf8" font-size="12.5" font-weight="600">Sum = TAGE/Loop + PPU + CRCU + IFFU</text>
+          <text x="1008" y="220" text-anchor="middle" fill="#93a4c3" font-size="11">单端口 1R1W SRAM · 2-Entry ASB 提前查询</text>
+          <text x="1008" y="264" text-anchor="middle" fill="#34d399" font-size="13" font-weight="700">全 6 负载 SPEC06 实测：-2.19% Geomean</text>
+          <text x="1008" y="286" text-anchor="middle" fill="#e6edf7" font-size="12">净消除 821,526 次误预测 · 5/6 胜出</text>
+          <text x="1008" y="308" text-anchor="middle" fill="#f59e0b" font-size="11.5">191.192 KiB (99.57% 预算合规)</text>
+
+          <!-- Connectors -->
+          <path class="wire wire-spe" d="M 778 122 L 832 122" marker-end="url(#s-violet)"/>
+          <path class="wire wire-hot" d="M 538 272 L 562 272" marker-end="url(#s-cyan)"/>
+          <path class="wire wire-pf" d="M 778 272 L 832 272" marker-end="url(#s-emerald)"/>
+        </svg>
+      </div>
+    </div>
+
+    <div class="two-col">
+      <div class="diag-card">
+        <h2 style="margin-top:0; font-size:16px;">SPEC CPU2006 全量 6 负载实测（118.61 亿指令）</h2>
+        <table>
+          <thead>
+            <tr><th>负载</th><th>官方 64K</th><th>SEM-64</th><th>64K Δ</th><th>官方 192K</th><th>SEM-192</th><th>192K Δ</th></tr>
+          </thead>
+          <tbody>
+            <tr><td>400.perlbench</td><td class="mono">0.9121</td><td class="mono">0.8930</td><td class="c-emerald">-2.09%</td><td class="mono">0.7416</td><td class="mono">0.7166</td><td class="c-emerald">-3.38%</td></tr>
+            <tr><td>403.gcc</td><td class="mono">3.6991</td><td class="mono">3.6667</td><td class="c-emerald">-0.88%</td><td class="mono">3.0697</td><td class="mono">3.0307</td><td class="c-emerald">-1.27%</td></tr>
+            <tr><td>429.mcf (未见)</td><td class="mono">13.9633</td><td class="mono">14.0009</td><td>+0.27%</td><td class="mono">13.3326</td><td class="mono">13.1442</td><td class="c-emerald">-1.41%</td></tr>
+            <tr><td>445.gobmk (未见)</td><td class="mono">3.3141</td><td class="mono">3.2892</td><td class="c-emerald">-0.75%</td><td class="mono">2.6755</td><td class="mono">2.5637</td><td class="c-emerald"><b>-4.18%</b></td></tr>
+            <tr><td>458.sjeng (未见)</td><td class="mono">3.7618</td><td class="mono">3.7031</td><td class="c-emerald">-1.56%</td><td class="mono">3.3311</td><td class="mono">3.2213</td><td class="c-emerald"><b>-3.29%</b></td></tr>
+            <tr><td>471.omnetpp (未见)</td><td class="mono">0.1522</td><td class="mono">0.1530</td><td>+0.56%</td><td class="mono">0.1395</td><td class="mono">0.1401</td><td>+0.46%</td></tr>
+            <tr class="hl"><td>全 6 负载 Geomean</td><td>—</td><td>4/6 胜</td><td class="c-cyan">-0.75%</td><td>—</td><td>5/6 胜</td><td class="c-cyan">-2.19%</td></tr>
+            <tr class="ok"><td>净消除误预测总数</td><td>Ref</td><td colspan="2">-236,572 misp</td><td>Ref</td><td colspan="2">-821,526 misp</td></tr>
+          </tbody>
+        </table>
+      </div>
+
+      <div class="diag-card">
+        <h2 style="margin-top:0; font-size:16px;">比特级面积审计 &amp; 多分支宏块 (MTP) 固化表现</h2>
+        <table>
+          <thead>
+            <tr><th>子系统 / 配置</th><th>总存储 (KiB)</th><th>预算余量</th><th>核心实测结果</th></tr>
+          </thead>
+          <tbody>
+            <tr><td>Canonical 64K</td><td class="mono">64.040</td><td>超 +327 b</td><td>perl+gcc 2.7811 MPKI</td></tr>
+            <tr><td>TAGE64 + RAS</td><td class="mono">65.540</td><td>超 +12,615 b</td><td>2.7723 (-0.32%, -52,994)</td></tr>
+            <tr class="ok"><td>SEMANTAGE-64</td><td class="mono">63.869</td><td>余 -1,073 b</td><td>2.7529 (-1.01%, 3.18× 收益)</td></tr>
+            <tr><td>Canonical 192K</td><td class="mono">190.409</td><td>余 -13,033 b</td><td>perl+gcc 2.3030 MPKI</td></tr>
+            <tr class="hl"><td>SEMANTAGE-192</td><td class="mono">191.192</td><td>余 -6,617 b</td><td>2.2684 (-1.50%, 128.1 m/b)</td></tr>
+            <tr><td>SEMANTAGE-MTP-192</td><td class="mono">189.661</td><td>余 -2.34 KiB</td><td><b>2.3251 MPKI (-13.86% vs基线)</b></td></tr>
+            <tr><td>32 项硬件 RAS</td><td class="mono">独立硬件</td><td>解耦管理</td><td>0.0119 MPKI (1.123 亿返回)</td></tr>
+          </tbody>
+        </table>
+      </div>
+    </div>
+  </div>
+
+  <!-- ===================== TAB 3: 7NM STA & CBP2025 ===================== -->
+  <div id="tab-sta" class="panel">
+    <div class="diag-card">
+      <h2 style="margin-top:0; font-size:17px;">7nm (TSMC N7 SSG 0.75V/125°C) 分级静态时序瀑布图（红线 = 298 ps 可用预算 @ 3.0 GHz）</h2>
+      <div class="legend">
+        <span><i class="dot" style="background:#64748b"></i>FF (t_cq+t_su = 22ps)</span>
+        <span><i class="dot" style="background:#0284c7"></i>SRAM / CAM 阵列访问</span>
+        <span><i class="dot" style="background:#7c3aed"></i>组合逻辑 (FO4 × 12ps)</span>
+        <span><i class="dot" style="background:#d97706"></i>互连 RC 延迟</span>
+        <span><i class="dot" style="background:#fb7185"></i>298 ps 预算上限 (333ps - 35ps OCV/Skew)</span>
+      </div>
+      <div id="sta-bars"></div>
+    </div>
+
+    <div class="diag-card">
+      <h2 style="margin-top:0; font-size:17px;">Rev 4.0 vs Rev 3.0 vs 香山昆明湖 V3（CBP2025 8 条真实 Trace · 16W IBuf）</h2>
+      <table>
+        <thead>
+          <tr><th>架构配置</th><th>All-8 GM IPC</th><th>云端 3 Trace GM IPC</th><th>云端 L1I MPKI</th><th>云端 ITLB MPKI</th><th>相对香山 V3 (All-8 / 云端)</th></tr>
+        </thead>
+        <tbody>
+          <tr><td>XS_KMH_V3 (64B / 1T / 64K I$ / 48e FA)</td><td class="mono">4.2008</td><td class="mono">3.2117</td><td class="mono">1.4215</td><td class="mono">0.1086</td><td>Baseline</td></tr>
+          <tr><td>Rev3_RVI (128B / 3T / TC512 / 16×4 ITLB)</td><td class="mono">6.2680</td><td class="mono">4.0127</td><td class="mono">3.0098</td><td class="mono">0.2423</td><td>+49.21% / +24.94%</td></tr>
+          <tr><td>Rev4_FA_ITLB (+64e FA Tree-PLRU)</td><td class="mono">6.2690</td><td class="mono">4.0130</td><td class="mono">3.0098</td><td class="mono">0.2388</td><td>+49.23% / +24.95%</td></tr>
+          <tr class="ok"><td>Rev4_FA_RVC (+冷路径 RVC 25% 压缩)</td><td class="mono">6.3978</td><td class="mono">4.2455</td><td class="mono">2.1961 (-27.0%)</td><td class="mono">0.2034 (-16.1%)</td><td><b>+52.30% / +32.19%</b></td></tr>
+        </tbody>
+      </table>
+    </div>
+  </div>
+</div>
+
+<script>
+const FE_INFO = {
+  s0s1: {
+    title: 'S0 / S1 零气泡预测核',
+    rtl: 'rtl/mtp3t_fe_3g_plus_top.sv · rtl/s1_mtage_3k.sv',
+    desc: '2 路 uFTB-512 与 3.500 KiB 单拍 S1 Mini-TAGE（T1: 10b, T2: 28b）并行查询，S1 直接组合驱动下一拍 s0_pc_w_d 实现真 0 气泡连续预测；全前端 7nm 主频唯一瓶颈，Rev 4.0 对此零扰动。',
+    m1: '<span class="badge b-rose">7nm STA</span> 292 ps / 298 ps (+6 ps) · ≈ 3.06 GHz',
+    m2: '<span class="badge b-cyan">吞吐粒度</span> 3-Taken 32I/6C 宏块 (128B/项)'
+  },
+  s2: {
+    title: 'S2 MainFTB-8K（2 拍覆盖）',
+    rtl: 'rtl/mtp3t_fe_3g_plus_top.sv',
+    desc: '2048 组 × 4 路宏块目标表，1 拍覆盖 S1 uFTB 缺失，支持每宏块 6 条件槽位与 3 次跳转记录；由提交级与预译码级共同训练自愈。',
+    m1: '<span class="badge b-emerald">7nm STA</span> 282 ps / 298 ps (+16 ps) · ≈ 3.15 GHz',
+    m2: '<span class="badge b-cyan">覆盖延迟</span> +1 周期（S1 缺失时）'
+  },
+  s3: {
+    title: 'S3 SEMANTAGE-192 + SPE + SemITTAGE-4K + 32-RAS',
+    rtl: 'rtl/rvi_s3_pred_core.sv',
+    desc: '统一 S3 预测核：集成单端口 1R1W SEMANTAGE 方向核、译码期 SPE（PPU+CRCU+IFFU）、4K 间接跳转预测器与 32 项硬件 RAS；配合 2 项 ASB 状态机实现稳态 1 拍提前查询、重定向后 2 拍回退。',
+    m1: '<span class="badge b-emerald">7nm STA</span> 288 ps / 298 ps (+10 ps) · ≈ 3.10 GHz',
+    m2: '<span class="badge b-violet">SPEC06 表现</span> -2.19% Geomean (-821,526 misp)'
+  },
+  ftq: {
+    title: '64 项解耦超前 FTQ',
+    rtl: 'rtl/rvi_ftq_64.sv',
+    desc: '解耦 BPU 与取指引擎，每项描述一个 128B（≤32 指令）宏块，保存 pc_w、pred_next_w、fe_ckpt_t 与 ras_tos；支持 BE > Predec > S3 > S2 精确指针回滚与 4 块 FDIP 超前预取。',
+    m1: '<span class="badge b-cyan">容量深度</span> 64 项 × 最多 32 指令',
+    m2: '<span class="badge b-emerald">接口闭环</span> 30/30 端口静态审计 0 误码'
+  },
+  tc512: {
+    title: 'TC-512 解码追踪缓存（64 KiB 热路径）',
+    rtl: 'rtl/tc_512_rvi.sv',
+    desc: '512 项 4 路双 Bank（Bank A + B 各 16×32-bit），1:1 覆盖 32 指令宏块。热命中时完全旁路 ITLB、L1I、RVC 展开与译码，后端误预测恢复仅 12 拍；始终保持 100% 固定 32-bit 微操作。',
+    m1: '<span class="badge b-emerald">7nm STA</span> 268 ps / 298 ps (+30 ps) · ≈ 3.30 GHz',
+    m2: '<span class="badge b-cyan">一致性</span> 支持 FENCE.I 与 SMC 精准失效'
+  },
+  itlb: {
+    title: '64 项全相联 Sv39 L1 ITLB（Rev 4.0 升级）',
+    rtl: 'rtl/l1_itlb_64_rvi.sv',
+    desc: '由 16×4 组相联升级为 64 项全相联 CAM + 63-bit 二叉树 Tree-PLRU，支持 1 拍 SFENCE.VMA、PTW 握手与 Mode C 门控预取写入。在 infra_0/4 上将 ITLB MPKI 压降 55.2% / 77.3%。',
+    m1: '<span class="badge b-emerald">7nm STA</span> 244 ps / 298 ps (+54 ps) · ≈ 3.58 GHz',
+    m2: '<span class="badge b-amber">Rev 4.0</span> 22/22 端口零破坏性无缝替换'
+  },
+  l1i: {
+    title: '32 KiB 4 路单 Bank L1I + 4 项非阻塞 MSHR',
+    rtl: 'rtl/l1i_32k_rvi.sv',
+    desc: '128 组 × 4 路 × 64B，与 64e FA ITLB VIPT 并行访问，单拍吐出 64B 原始指令流；内置 4 项 MSHR 支持 Demand Miss 优先于预取的 L2 64B 回填仲裁。',
+    m1: '<span class="badge b-emerald">7nm STA</span> 249 ps / 298 ps (+49 ps) · ≈ 3.52 GHz',
+    m2: '<span class="badge b-amber">RVC 协同</span> 云端 3 Trace L1I MPKI 降 -27.03%'
+  },
+  rvc: {
+    title: '冷路径 RV64C 展开器（Rev 4.0 新增，默认开启）',
+    rtl: 'rtl/rvi_c_expander.sv',
+    desc: '严格隔离在 L1I Miss 冷路径的 1 拍流水级：5 级 Kogge-Stone 并行前缀边界扫描 + 1 项跨 64B 缓存行残余半字缓冲 + Q0/Q1/Q2 16→32 规范展开 + csr_rvc_en_i 旁路开关。热路径与 BPU 零感知。',
+    m1: '<span class="badge b-emerald">7nm STA</span> 238 ps / 298 ps (+60 ps) · ≈ 3.66 GHz',
+    m2: '<span class="badge b-amber">性能增益</span> 云端 3 Trace IPC +5.80% (默认 csr_rvc_en_i=1)'
+  },
+  modec: {
+    title: 'Mode C 影子预取器（10.22 KiB Macro-Twig）',
+    rtl: 'rtl/rvi_shadow_pf.sv',
+    desc: '512×4 宏块跳转链预取器，沿分支流超前 1–6 跳预取 L2I/STLB，Hop 1–3 写入 L1I，并由 256 窗口滑动 TC 命中率（<85.15%）动态门控 Hop 1–2 L1 ITLB 写入。',
+    m1: '<span class="badge b-emerald">实测最优</span> Hop 1–3 严格优于 Hop 1–2 (infra_9/11/12)',
+    m2: '<span class="badge b-cyan">零干扰</span> 独立于 BPU 关键路径之外'
+  },
+  predec: {
+    title: '16 通道预译码反馈与 SPE 特征提取',
+    rtl: 'rtl/rvi_predec_fb.sv',
+    desc: '对经 RVC 展开后的标准 32-bit 指令流并行扫描，捕获 Missed-JAL / Bad-Target 并触发早期重定向与 FTB 自动修复，同时提取 SLT/Load/Call-Ret 语义位送入 S3 SPE。',
+    m1: '<span class="badge b-violet">语义回馈</span> 零后端值旁路的关键入口',
+    m2: '<span class="badge b-rose">重定向</span> 冷路径 4c 拦截 Missed-JAL'
+  },
+  decode: {
+    title: '16 宽纯 32-bit RVI 译码器',
+    rtl: 'rtl/rvi_decode_tfb_ib.sv',
+    desc: '接收已展开的 16 路定长 32-bit 指令，执行快速并行译码与非法指令异常检测，消除变长译码器面积与时序爆炸。',
+    m1: '<span class="badge b-emerald">7nm STA</span> 218 ps / 298 ps (+80 ps) · ≈ 3.95 GHz',
+    m2: '<span class="badge b-violet">架构简化</span> 上游冷路径 RVC 已归一化为 32-bit'
+  },
+  ibuf: {
+    title: '64 项双路径指令缓冲（IBuf，16 宽入队）',
+    rtl: 'rtl/rvi_decode_tfb_ib.sv',
+    desc: '接收来自 TC-512 热路径（优先）或 16 宽冷路径译码器的微操作流，16 uop/cyc 入队，按需保持现有 16 宽结构未重写，实测全 8 Trace 几何均值 6.3978 IPC。',
+    m1: '<span class="badge b-cyan">入队带宽</span> 16 uop/cyc · 稳态高命中达 10.37 IPC',
+    m2: '<span class="badge b-emerald">状态</span> 保持现有 RTL 结构'
+  },
+  tfb: {
+    title: '硬件自动追踪填充缓冲（Auto-TFB）',
+    rtl: 'rtl/rvi_decode_tfb_ib.sv',
+    desc: '在冷路径译码流经时自动拼装完整 3-Taken 32-uop 宏块，在块封口时原子提交写入 TC-512，下次循环访问直接切换至 12c 热路径。',
+    m1: '<span class="badge b-amber">自动热化</span> 冷路径 → 12c TC-512 闭环',
+    m2: '<span class="badge b-cyan">验证场景</span> E2 自检已覆盖'
+  },
+  disp: {
+    title: '8 宽 Rename / ROB 后端发射口',
+    rtl: 'rtl/mtp3t_frontend_full_top.sv',
+    desc: '向后端 Rename/ROB 提供 8 宽 Ready/Valid 发射接口（disp_valid / uop / pc_w / ftq_idx / exc），并接收后端精准重定向与提交训练信号。',
+    m1: '<span class="badge b-cyan">接口宽度</span> DISP_WIDTH = 8（参数可配）',
+    m2: '<span class="badge b-emerald">端到端审计</span> TB→Top 61/61 端口全匹配'
+  }
+};
+
+function selectFe(id) {
+  const d = FE_INFO[id];
+  if (!d) return;
+  document.querySelectorAll('.blk').forEach(el => el.classList.remove('selected'));
+  const target = document.querySelector(`.blk[data-id="${id}"]`);
+  if (target) target.classList.add('selected');
+  document.getElementById('insp-title').textContent = d.title;
+  document.getElementById('insp-rtl').textContent = d.rtl;
+  document.getElementById('insp-desc').textContent = d.desc;
+  document.getElementById('insp-meta').innerHTML = `<div>${d.m1}</div><div>${d.m2}</div>`;
+}
+
+function setFeMode(mode, btn) {
+  document.querySelectorAll('.mode-btn').forEach(b => b.classList.remove('active'));
+  btn.classList.add('active');
+  const items = document.querySelectorAll('#tab-fe .blk, #tab-fe .wire');
+  items.forEach(el => {
+    if (mode === 'all') { el.classList.remove('dimmed'); return; }
+    if (el.classList.contains('fe-' + mode)) el.classList.remove('dimmed');
+    else el.classList.add('dimmed');
+  });
+}
+
+function switchTab(id, btn) {
+  document.querySelectorAll('.tab-btn').forEach(b => b.classList.remove('active'));
+  document.querySelectorAll('.panel').forEach(p => p.classList.remove('active'));
+  btn.classList.add('active');
+  document.getElementById(id).classList.add('active');
+}
+
+// Render 7nm STA waterfall
+const STA_DATA = [
+  { name: 'S0→S1 零气泡环路 (瓶颈)', ff: 22, sram: 140, logic: 108, rc: 22, fmax: '3.06 GHz', slack: '+6 ps' },
+  { name: 'S3 SEMANTAGE + SPE',       ff: 22, sram: 168, logic:  72, rc: 26, fmax: '3.10 GHz', slack: '+10 ps' },
+  { name: 'S2 MainFTB-8K (2拍)',      ff: 22, sram: 172, logic:  60, rc: 28, fmax: '3.15 GHz', slack: '+16 ps' },
+  { name: 'TC-512 热路径 (F1)',        ff: 22, sram: 178, logic:  36, rc: 32, fmax: '3.30 GHz', slack: '+30 ps' },
+  { name: '32K 4路 L1I (F1)',          ff: 22, sram: 175, logic:  24, rc: 28, fmax: '3.52 GHz', slack: '+49 ps' },
+  { name: '64e FA ITLB (Rev 4.0)',     ff: 22, sram: 118, logic:  72, rc: 32, fmax: '3.58 GHz', slack: '+54 ps' },
+  { name: '冷路径 RVC 展开 (Rev 4.0)', ff: 22, sram:   0, logic: 180, rc: 36, fmax: '3.66 GHz', slack: '+60 ps' },
+  { name: '16宽译码 + TFB + IBuf',     ff: 22, sram:   0, logic: 156, rc: 40, fmax: '3.95 GHz', slack: '+80 ps' }
+];
+const maxScale = 320;
+const staWrap = document.getElementById('sta-bars');
+STA_DATA.forEach(r => {
+  const tot = r.ff + r.sram + r.logic + r.rc;
+  const pct = v => (v / maxScale * 100).toFixed(2) + '%';
+  staWrap.innerHTML += `
+    <div class="sta-row">
+      <div><b>${r.name}</b></div>
+      <div class="sta-track" title="总延迟 ${tot} ps (余量 ${r.slack})">
+        <div class="sta-seg" style="width:${pct(r.ff)};background:#64748b">${r.ff}</div>
+        ${r.sram ? `<div class="sta-seg" style="width:${pct(r.sram)};background:#0284c7">${r.sram}</div>` : ''}
+        <div class="sta-seg" style="width:${pct(r.logic)};background:#7c3aed">${r.logic}</div>
+        <div class="sta-seg" style="width:${pct(r.rc)};background:#d97706">${r.rc}</div>
+        <div class="sta-limit"></div>
+      </div>
+      <div class="mono" style="text-align:right"><b>${tot}ps</b> · ${r.fmax}</div>
+    </div>`;
+});
+selectFe('s0s1');
+</script>
+</body>
+</html>
