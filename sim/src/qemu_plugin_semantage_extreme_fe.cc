@@ -346,8 +346,8 @@ struct ShadowWalker {
 // Keyed by (start_pc, dir_mask). Hit delivers entire 4-Taken trace in 1 cycle
 // with 0 L1I/ITLB demand stall and 0 multi-line port contention!
 // ============================================================================
-struct TraceCache {
-    static constexpr size_t SETS = 256, WAYS = 4;
+template<size_t SETS, size_t WAYS>
+struct TraceCacheT {
     struct Entry { bool valid = false; uint64_t tag = 0; uint8_t lru = 0; };
     std::array<std::array<Entry, WAYS>, SETS> tbl;
     uint64_t lookups = 0, hits = 0;
@@ -355,7 +355,7 @@ struct TraceCache {
     static inline void idx_tag(uint64_t pc, uint8_t dm, size_t &s, uint64_t &t) {
         uint64_t h = mix64((pc >> 1) ^ ((uint64_t)dm << 48));
         s = (size_t)(h & (SETS - 1));
-        t = h >> 8;
+        t = h >> __builtin_ctzll(SETS);
     }
 
     bool lookup(uint64_t pc, uint8_t dm) {
@@ -388,6 +388,8 @@ struct TraceCache {
         for (size_t k = 0; k < WAYS; ++k) if (k != v && set[k].lru <= old && set[k].lru < WAYS - 1) set[k].lru++;
     }
 };
+using TraceCache    = TraceCacheT<256, 4>;
+using TraceCache512 = TraceCacheT<128, 4>;
 
 // ============================================================================
 // Baseline 1K ITTAGE vs 4-Table Geometric Semantic-ITTAGE-8K (SPE CRCU + PPU)
@@ -423,13 +425,10 @@ struct Ittage1K {
     }
 };
 
-struct SemanticIttage8K {
-    // 4 geometric + semantic banks x 512 sets x 4 ways = 8,192 entries
-    // Bank 0: Base PC + short path (8b)
-    // Bank 1: PC + medium path (24b) + PPU producer provenance of target register
-    // Bank 2: PC + long path (64b) + CRCU call-stack top + call history
-    // Bank 3: PC + full 64b path + CRCU + PPU fused signature
-    static constexpr size_t BANKS = 4, SETS = 512, WAYS = 4;
+template<size_t SETS>
+struct SemanticIttageT {
+    // 4 geometric + semantic banks x SETS x 4 ways (SETS=512 -> 8K, SETS=256 -> 4K)
+    static constexpr size_t BANKS = 4, WAYS = 4;
     struct E { bool valid=false; uint32_t tag=0; uint64_t target=0; uint8_t u=0, lru=0; };
     std::array<std::array<std::array<E, WAYS>, SETS>, BANKS> tbl;
 
@@ -441,7 +440,7 @@ struct SemanticIttage8K {
         else             k ^= ph ^ (crcu << 13) ^ ((uint64_t)ppu_fp << 41) ^ (ph >> 17);
         uint64_t h = mix64(k ^ (b * 0x9e3779b97f4a7c15ULL));
         s = (uint32_t)(h & (SETS - 1));
-        t = (uint32_t)((h >> 9) & 0xFFFFF);
+        t = (uint32_t)((h >> __builtin_ctzll(SETS)) & 0xFFFFF);
     }
 
     int predict(uint64_t pc, uint64_t ph, uint64_t crcu, uint16_t ppu_fp, uint64_t &tgt) const {
@@ -497,6 +496,8 @@ struct SemanticIttage8K {
         }
     }
 };
+using SemanticIttage8K = SemanticIttageT<512>;
+using SemanticIttage4K = SemanticIttageT<256>;
 
 // ============================================================================
 // Parameterized FTB (supports up to 8 Cond slots and 8 Path-Indexed exits)
@@ -617,7 +618,7 @@ struct RungStats {
 // ============================================================================
 // Block Framer Instance (runs independently for 2-Taken, 3-Taken, 4-Taken)
 // ============================================================================
-template<uint8_t MAX_T, uint8_t MAX_C, uint32_t MAX_I, int64_t FAR_T, bool SEAL_RET, size_t EXITS, bool ENABLE_EXTREME>
+template<uint8_t MAX_T, uint8_t MAX_C, uint32_t MAX_I, int64_t FAR_T, bool SEAL_RET, size_t EXITS, bool ENABLE_EXTREME, bool ENABLE_3G = false>
 struct Framer {
     // Hardware tables
     FtbTableT<64,   4, EXITS> uftb256;
@@ -625,6 +626,13 @@ struct Framer {
     FtbTableT<4096, 4, EXITS> mftb16k;   // used when ENABLE_EXTREME
     Ittage1K                  ittg1k;
     SemanticIttage8K          sittg8k;   // used when ENABLE_EXTREME
+
+    // MTP-3T-TC-3G (3.0 GHz Compromise) hardware tables (used when ENABLE_3G)
+    FtbTableT<256,  2, EXITS> uftb512;   // 512-entry 2-way uFTB
+    FtbTableT<2048, 4, EXITS> mftb8k;    // 8192-entry 4-way MainFTB
+    SemanticIttage4K          sittg4k;   // 4096-entry Semantic-ITTAGE-4K
+    TraceCache512             tc512;     // 512-entry Decoded Trace Cache
+    Mem32K                    mem32_3g;  // 32KiB 4w 1-Bank L1I + 256K L2I + 64e ITLB
 
     std::array<uint64_t, 32> ras = {};
     uint32_t ras_sp = 0;
@@ -652,13 +660,22 @@ struct Framer {
 
     // Cached start-of-block predictions
     const FtbEntryT<EXITS> *s1_e = nullptr, *s2_e = nullptr, *s2_16k_e = nullptr;
+    const FtbEntryT<EXITS> *s1_512_e = nullptr, *s2_8k_e = nullptr;
     uint64_t ras_top_start = 0;
     bool     ittg1k_hit = false; uint64_t ittg1k_pc = 0;
     bool     sittg8k_hit = false; uint64_t sittg8k_pc = 0;
     uint64_t snap_ph = 0, snap_crcu = 0;
 
-    // Rung stats (for 2T/3T only st_base is used; for 4T all 5 rungs st_base..st_r6 are populated!)
+    // Ahead-Shadow Buffer (ASB) 1R1W SRAM FSM state & telemetry (ENABLE_3G)
+    uint8_t  asb_fb_rem = 0;
+    uint64_t asb_armed_blks = 0, asb_fb_blks = 0;
+    uint64_t g3_s1_hit_blks = 0, g3_s2_ov_blks = 0;
+    uint64_t g3_s3_ov_1c_blks = 0, g3_s3_ov_2c_blks = 0;
+    uint64_t g3_tc_hit_flushes = 0;
+
+    // Rung stats
     RungStats st_base;    // Rung 0 (2T), Rung 1 (3T), Rung 2 (4T)
+    RungStats st_3g;      // MTP-3T-TC-3G (3.0 GHz Compromise on f3t)
     RungStats st_r3;      // 4T + Strong S1 / Ahead-S3 (0 bubbles)
     RungStats st_r4;      // 4T + Strong S1/Ahead-S3 + Semantic-ITTAGE-8K + FTB-16K + RET-fix
     RungStats st_r5;      // Rung 4 + Trace Cache (1024-trace) on 32K L1I
@@ -690,6 +707,10 @@ struct Framer {
         if constexpr (ENABLE_EXTREME) {
             s2_16k_e = mftb16k.lookup(spc);
         }
+        if constexpr (ENABLE_3G) {
+            s1_512_e = uftb512.lookup(spc);
+            s2_8k_e  = mftb8k.lookup(spc);
+        }
 
         // Prefetching for base 32K hierarchy
         uint64_t pf_tgt = spc + 24;
@@ -697,6 +718,14 @@ struct Framer {
         mem32.prefetch_l1(pf_tgt, true);
         mem32.prefetch_l1(spc + 64, false);
         walker.run_prefetch(spc, mem32);
+
+        if constexpr (ENABLE_3G) {
+            uint64_t pf_3g = pf_tgt;
+            if (s2_8k_e) { bool ir=false, ii=false; s2_8k_e->lookup_exit(s2_8k_e->dom_mask, pf_3g, ir, ii); if (ir) pf_3g = ras_top_start; }
+            mem32_3g.prefetch_l1(pf_3g, true);
+            mem32_3g.prefetch_l1(spc + 64, false);
+            walker.run_prefetch(spc, mem32_3g);
+        }
 
         if constexpr (ENABLE_EXTREME) {
             mem32_tc.prefetch_l1(pf_tgt, true);
@@ -781,6 +810,79 @@ struct Framer {
         if (ends_ret) { st_base.ret_cnt++; if (s4_tgt != actual_next_pc) st_base.ret_misp++; }
         if (ends_ind) { st_base.ind_cnt++; if (s4_tgt != actual_next_pc) st_base.ind_misp++; }
         if (n_unique_lines > 1) st_base.port_stall_cyc += (n_unique_lines - 1);
+
+        // 1b. If ENABLE_3G (Framer B = 3-Taken), evaluate MTP-3T-TC-3G (3.0 GHz Compromise) with ASB FSM!
+        if constexpr (ENABLE_3G) {
+            uint8_t  g3_s1_dm = s1_512_e ? s1_512_e->dom_mask : 0;
+            uint64_t g3_s1_tgt = start_pc + 24;
+            if (s1_512_e) { bool ir=false, ii=false; s1_512_e->lookup_exit(g3_s1_dm, g3_s1_tgt, ir, ii); if (ir) g3_s1_tgt = last_ret_ras_pred; }
+
+            uint8_t  g3_s2_dm = s2_8k_e ? s2_8k_e->dom_mask : 0;
+            uint64_t g3_s2_tgt = start_pc + 24;
+            if (s2_8k_e) { bool ir=false, ii=false; s2_8k_e->lookup_exit(g3_s2_dm, g3_s2_tgt, ir, ii); if (ir) g3_s2_tgt = last_ret_ras_pred; }
+
+            bool g3_s2_ov = (s2_8k_e != nullptr) && (!s1_512_e || g3_s2_dm != g3_s1_dm || g3_s2_tgt != g3_s1_tgt);
+            uint8_t  g3_a2_dm  = g3_s2_ov ? g3_s2_dm  : g3_s1_dm;
+            uint64_t g3_a2_tgt = g3_s2_ov ? g3_s2_tgt : g3_s1_tgt;
+
+            uint16_t ppu_fp = (ind_rs1 < 32) ? sem_reg_fp[ind_rs1] : 0;
+            uint64_t s4k_pc = 0;
+            int s4k_prov = sittg4k.predict(start_pc, snap_ph, snap_crcu, ppu_fp, s4k_pc);
+
+            uint64_t g3_tgt = g3_a2_tgt;
+            if (s2_8k_e) {
+                uint64_t t = g3_a2_tgt; bool ir=false, ii=false;
+                s2_8k_e->lookup_exit(s4_dm, t, ir, ii);
+                if (ir) g3_tgt = last_ret_ras_pred;
+                else if (ii && s4k_prov >= 0) g3_tgt = s4k_pc;
+                else g3_tgt = t;
+            }
+            if (ends_ret && (!s2_8k_e)) g3_tgt = last_ret_ras_pred;
+            if (ends_ind && (!s2_8k_e) && s4k_prov >= 0) g3_tgt = s4k_pc;
+
+            bool g3_s3_ov  = (n_cond > 0 && s4_dm != g3_a2_dm) || (g3_tgt != g3_a2_tgt);
+            bool g3_tgt_ok = (taken_cnt == 0) ? true : (g3_tgt == actual_next_pc);
+
+            bool armed = (asb_fb_rem == 0);
+            if (armed) asb_armed_blks++; else asb_fb_blks++;
+            if (s1_512_e != nullptr) g3_s1_hit_blks++;
+
+            st_3g.blocks++; st_3g.insns += insns; st_3g.unique_lines_sum += n_unique_lines;
+            if (g3_s3_ov) {
+                if (armed) { st_3g.bub_s3 += 1; g3_s3_ov_1c_blks++; }
+                else       { st_3g.bub_s3 += 2; g3_s3_ov_2c_blks++; }
+            } else if (g3_s2_ov) {
+                st_3g.bub_s2 += 1; g3_s2_ov_blks++;
+            }
+
+            bool be_flush = false;
+            if (!dir_ok) { st_3g.be_flush_cond++; be_flush = true; }
+            else if (!g3_tgt_ok) { st_3g.be_flush_tgt++; be_flush = true; }
+            if (ends_ret) { st_3g.ret_cnt++; if (g3_tgt != actual_next_pc) st_3g.ret_misp++; }
+            if (ends_ind) { st_3g.ind_cnt++; if (g3_tgt != actual_next_pc) st_3g.ind_misp++; }
+
+            st_3g.tc_lookups++;
+            bool tc512_hit = tc512.lookup(start_pc, s4_dm);
+            if (tc512_hit) {
+                st_3g.tc_hits++;
+                if (be_flush) g3_tc_hit_flushes++;
+            } else {
+                for (uint32_t i = 0; i < n_unique_lines; ++i) mem32_3g.demand_fetch(block_lines[i] << 6);
+                if (n_unique_lines > 1) st_3g.port_stall_cyc += (n_unique_lines - 1);
+            }
+            tc512.insert(start_pc, actual_dm);
+
+            // Strict 1R1W SRAM ASB Auto-Rearm FSM:
+            // Any S2/S3/Backend redirect poisons the in-flight ahead read -> 2-block fallback window (target + 1 follower)
+            if (be_flush || g3_s3_ov || g3_s2_ov) asb_fb_rem = 2;
+            else if (asb_fb_rem > 0) asb_fb_rem--;
+
+            if (taken_cnt > 0 || n_cond > 0) {
+                uftb512.update(start_pc, n_cond, actual_dm, actual_next_pc, ends_ret, ends_ind);
+                mftb8k.update(start_pc, n_cond, actual_dm, actual_next_pc, ends_ret, ends_ind);
+            }
+            if (ends_ind) sittg4k.update(start_pc, snap_ph, snap_crcu, ppu_fp, actual_next_pc);
+        }
 
         // 2. If ENABLE_EXTREME (Framer C = 4-Taken), evaluate Rungs 3, 4, 5, 6 in lockstep!
         if constexpr (ENABLE_EXTREME) {
@@ -868,9 +970,9 @@ struct Framer {
 //   f2t: Baseline 2-Taken (RET-Sealed, 4 exits)
 //   f3t: 3-Taken (Unsealed RET, 6 Cond, 32 insns, 6 exits)
 //   f4t: 4-Taken (Unsealed RET, 8 Cond, 40 insns, 8 exits) + Extreme Rungs 3..6
-static Framer<2, 4, 24, 2048, true,  4, false> *f2t = nullptr;
-static Framer<3, 6, 32, 4096, false, 6, false> *f3t = nullptr;
-static Framer<4, 8, 40, 4096, false, 8, true>  *f4t = nullptr;
+static Framer<2, 4, 24, 2048, true,  4, false, false> *f2t = nullptr;
+static Framer<3, 6, 32, 4096, false, 6, false, true>  *f3t = nullptr;
+static Framer<4, 8, 40, 4096, false, 8, true,  false> *f4t = nullptr;
 
 static inline void drain_ppu_queue(uint64_t id) {
     while (!ppu_delay_q.empty() && ppu_delay_q.front().ready_blk <= id) {
@@ -1023,7 +1125,33 @@ static void plugin_exit(void *) {
     f4t->st_r4.print_row(  fp, "R4: + SemITTAGE-8K + FTB-16K + RET",   ins, f4t->mem32.stall_cycles,    f4t->mem32.l1i.misses,    f4t->mem32.itlb.misses);
     f4t->st_r5.print_row(  fp, "R5: + TraceCache-1K (32K 1-Bank L1I)", ins, f4t->mem32_tc.stall_cycles, f4t->mem32_tc.l1i.misses, f4t->mem32_tc.itlb.misses);
     f4t->st_r6.print_row(  fp, "R6: + 64K 8w Dual-Bank L1I + 512K L2", ins, f4t->mem64_tc.stall_cycles, f4t->mem64_tc.l1i.misses, f4t->mem64_tc.itlb.misses);
+    fprintf(fp, "-------------------------------------------------------------------------------------------------------------------------\n");
+    f3t->st_3g.print_row(  fp, "3G: MTP-3T-TC-3G (3T+ASB+IT4K+TC512)", ins, f3t->mem32_3g.stall_cycles, f3t->mem32_3g.l1i.misses, f3t->mem32_3g.itlb.misses);
     fprintf(fp, "=========================================================================================================================\n");
+    {
+        double b3 = f3t->st_3g.blocks ? (double)f3t->st_3g.blocks : 1.0;
+        double armed_pct = 100.0 * (double)f3t->asb_armed_blks / b3;
+        double fb_pct    = 100.0 * (double)f3t->asb_fb_blks / b3;
+        double s1_hit_pct = 100.0 * (double)f3t->g3_s1_hit_blks / b3;
+        double s2_ov_pct  = 100.0 * (double)f3t->g3_s2_ov_blks / b3;
+        double s3_1c_pct  = 100.0 * (double)f3t->g3_s3_ov_1c_blks / b3;
+        double s3_2c_pct  = 100.0 * (double)f3t->g3_s3_ov_2c_blks / b3;
+        double avg_bub_3g = (double)(f3t->st_3g.bub_s2 + f3t->st_3g.bub_s3) / b3;
+        double avg_bub_r1 = (double)(f3t->st_base.bub_s2 + f3t->st_base.bub_s3) / (f3t->st_base.blocks ? (double)f3t->st_base.blocks : 1.0);
+        uint64_t fl3g = f3t->st_3g.be_flush_cond + f3t->st_3g.be_flush_tgt;
+        double pure_cyc_3g = (double)f3t->st_3g.blocks + (double)f3t->st_3g.bub_s2 + (double)f3t->st_3g.bub_s3;
+        // 12c shortened backend flush penalty on TC-hit redirects (saves 2 cycles by bypassing L1I+Decode)
+        double cyc_12_e2ep = pure_cyc_3g + 14.0 * (double)fl3g - 2.0 * (double)f3t->g3_tc_hit_flushes
+                             + (double)f3t->mem32_3g.stall_cycles + (double)f3t->st_3g.port_stall_cyc;
+        double ipc_12_e2ep = ins / (cyc_12_e2ep > 0 ? cyc_12_e2ep : 1.0);
+        fprintf(fp, "  MTP-3T-TC-3G ASB & 3.0GHz Telemetry (strict 1R1W SRAM):\n");
+        fprintf(fp, "    uFTB-512 Hit: %.2f%% | ASB Armed: %.2f%% | ASB Fallback (2-blk): %.2f%%\n",
+                s1_hit_pct, armed_pct, fb_pct);
+        fprintf(fp, "    Overrides: S2=%.2f%% | Ahead-S3(1c)=%.2f%% | Fallback-S3(2c)=%.2f%% | AvgBub/Blk: %.3f (vs R1 %.3f)\n",
+                s2_ov_pct, s3_1c_pct, s3_2c_pct, avg_bub_3g, avg_bub_r1);
+        fprintf(fp, "    Backend Flushes (Cond/Tgt): %llu/%llu | E2E-P (12c TC-shortened): %.2f IPC\n",
+                (unsigned long long)f3t->st_3g.be_flush_cond, (unsigned long long)f3t->st_3g.be_flush_tgt, ipc_12_e2ep);
+    }
     fprintf(fp, "  Avg Unique 64B Lines/Blk: 2T=%.2f | 3T=%.2f | 4T=%.2f\n",
             f2t->st_base.blocks ? (double)f2t->st_base.unique_lines_sum / f2t->st_base.blocks : 0.0,
             f3t->st_base.blocks ? (double)f3t->st_base.unique_lines_sum / f3t->st_base.blocks : 0.0,
@@ -1051,9 +1179,9 @@ int qemu_plugin_install(qemu_plugin_id_t id, const qemu_info_t *, int argc, char
         else { fprintf(stderr, "qemu_plugin_semantage_extreme_fe: unknown option '%s'\n", argv[i]); return -1; }
     }
     ns_sem_mtp::cbp2016_tage_sc_l.setup();
-    f2t = new Framer<2, 4, 24, 2048, true,  4, false>();
-    f3t = new Framer<3, 6, 32, 4096, false, 6, false>();
-    f4t = new Framer<4, 8, 40, 4096, false, 8, true>();
+    f2t = new Framer<2, 4, 24, 2048, true,  4, false, false>();
+    f3t = new Framer<3, 6, 32, 4096, false, 6, false, true>();
+    f4t = new Framer<4, 8, 40, 4096, false, 8, true,  false>();
     g_mutex_init(&meta_lock);
     tb_meta_pool = g_ptr_array_new_with_free_func(free_tb_meta);
     qemu_plugin_register_vcpu_tb_trans_cb(id, vcpu_tb_trans, nullptr);
