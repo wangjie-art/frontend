@@ -1,0 +1,20 @@
+
+==================================================================================================================
+  SEMANTAGE-MTP-192 3.0 GHz — 2-Taken Intra-Block CALL/RET Corner-Case & v2 Refactor Benchmark (ppu_lag=3)
+  Pure User Insns: 4040653912 | MacroBlocks: 359023233 | CALL: 74401783 | RET: 74401371 (18.41/KI) | CondBr MPKI: 3.1077
+------------------------------------------------------------------------------------------------------------------
+  [2-Taken Intra-Block CALL/RET Distribution]
+    CALL->RET Folded :     11103 ( 0.00% of blks,  0.01% of RETs)
+    CALL->CALL       :   1366750 ( 0.38% of blks)
+    Cond->RET        :  23213912 ( 6.47% of blks) | Single RET :  51176356 | CoroSwap : 0
+    Cond->CALL       :  27242281 ( 7.59% of blks)
+  [Hypothetical Unsealed-RET Merge Potential (if RET-Seal removed, requires 2W + 2-Hop Read)]
+    RET->CALL merge  :   5418113 ( 1.51% of blks)
+    RET->RET  merge  :   4090109 ( 1.14% of blks) | RET->Cond :   1855696 ( 0.52% of blks)
+==================================================================================================================
+  Config                                 | RET MPKI (Acc)   | IndMPKI | S1-0B% | S2-Ov% | TgtFlush | FE-BW | 14c-IPC
+------------------------------------------------------------------------------------------------------------------
+  v1 Legacy (Stale TOS on CALL->RET)    | 0.3586 ( 98.05%) |  0.9304 | 67.06% | 11.89% |  6484033 |  7.48 |   5.086
+  v2 Optimal 3.0GHz (RET-Seal+Fold)     | 0.3572 ( 98.06%) |  0.9304 | 67.06% | 11.89% |  6478499 |  7.48 |   5.086
+  v2 Unsealed Dual-Op (Hypoth. Bound)   | 0.3572 ( 98.06%) |  0.9304 | 67.06% | 11.89% |  6478499 |  7.61 |   5.148
+==================================================================================================================
