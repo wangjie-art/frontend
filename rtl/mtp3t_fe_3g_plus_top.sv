@@ -12,6 +12,8 @@
 //                                  + 32 KiB Single-Bank L1I / Shadow PF Arbiter
 //   [F2 -> S0] rvi_predec_fb     : 16-lane Pure-RVI Predecode Check + FTB Repair
 //                                  + SPE (PPU/CRCU) Semantic Provenance Feed
+//   [Mode C]   rvi_shadow_pf     : 10.22 KiB Macro-Twig Shadow Prefetcher (Cloud)
+//                                  + TC-Hit-Rate Sliding-Window L1 ITLB Gate
 //
 // Redirect Priority (Strict):
 //   Backend (BE) > Predecode (IFU) > S3 Override > S2 Override > S1 NextPC
@@ -21,10 +23,12 @@
 module mtp3t_fe_3g_plus_top
   import mtp3t_rvi_pkg::*;
 #(
-  parameter logic [RVI_WORD_PC_W-1:0] RESET_PC_W     = 62'h0000_0000_0000_4000,
-  parameter int unsigned              TC_BANK_UOPS   = 16,
-  parameter int unsigned              TC_UOP_W       = 32,
-  parameter bit                       S1_FWD_ON_COLL = 1'b0 // Disable S1 RW-bypass for 3.0 GHz
+  parameter logic [RVI_WORD_PC_W-1:0] RESET_PC_W            = 62'h0000_0000_0000_4000,
+  parameter int unsigned              TC_BANK_UOPS          = 16,
+  parameter int unsigned              TC_UOP_W              = 32,
+  parameter bit                       S1_FWD_ON_COLL        = 1'b0, // Disable S1 RW-bypass for 3.0 GHz
+  parameter int unsigned              SHADOW_TC_WIN_SIZE    = 256,
+  parameter int unsigned              SHADOW_TC_GATE_THRESH = 218   // <85.15% TC hit enables L1 ITLB PF
 ) (
   input  logic                                    clk,
   input  logic                                    rst_n,
@@ -82,8 +86,10 @@ module mtp3t_fe_3g_plus_top
   output logic [TC_BANK_UOPS-1:0][TC_UOP_W-1:0]   tc_uops_b_o,
 
   // ---------------------------------------------------------------------------
-  // 32 KiB Single-Bank L1I & Shadow Prefetcher Arbitration Port
+  // 32 KiB Single-Bank L1I & Mode C Shadow Prefetcher Arbitration Port
   // ---------------------------------------------------------------------------
+  input  logic                                    csr_shadow_pf_en_i  = 1'b1,
+  input  logic                                    csr_force_itlb_pf_i = 1'b0,
   input  logic                                    pf_req_valid_i,
   input  logic [RVI_WORD_PC_W-1:0]                pf_req_pc_w_i,
   output logic                                    pf_req_grant_o,
@@ -91,6 +97,12 @@ module mtp3t_fe_3g_plus_top
   output logic                                    l1i_req_is_pf_o,
   output logic [RVI_WORD_PC_W-1:0]                l1i_req_pc_w_o,
   output logic                                    l1i_fetch_cancel_o,
+  output logic                                    shadow_pf_valid_o,
+  output logic [RVI_WORD_PC_W-1:0]                shadow_pf_pc_w_o,
+  output logic                                    shadow_pf_l2i_o,
+  output logic                                    shadow_pf_l1_itlb_o,
+  output logic                                    shadow_pf_stlb_o,
+  output logic                                    shadow_itlb_gate_en_o,
 
   // ---------------------------------------------------------------------------
   // L1I Fetch Line Response -> Pure 32-bit RVI Predecode Feedback & SPE Feed
@@ -150,7 +162,9 @@ module mtp3t_fe_3g_plus_top
   output logic [31:0]                             cnt_tc_miss_o,
   output logic [31:0]                             cnt_s1_zero_bub_o,
   output logic [31:0]                             cnt_bpu_bubble_o,
-  output logic [31:0]                             cnt_predec_redir_o
+  output logic [31:0]                             cnt_predec_redir_o,
+  output logic [31:0]                             cnt_shadow_emit_o,
+  output logic [31:0]                             cnt_shadow_itlb_emit_o
 );
 
   // ---------------------------------------------------------------------------
@@ -427,7 +441,15 @@ module mtp3t_fe_3g_plus_top
   // ---------------------------------------------------------------------------
   // [5] 512-Entry Pure 32-bit RVI Decoded Trace Cache (64 KiB) + L1I Arbiter
   // ---------------------------------------------------------------------------
-  logic [31:0] unused_cnt_fence_i, unused_cnt_tfb_commit, unused_cnt_tfb_squash;
+  logic [31:0]              unused_cnt_fence_i, unused_cnt_tfb_commit, unused_cnt_tfb_squash;
+  logic                     shadow_pf_l1i;
+  logic [2:0]               unused_shadow_hop;
+  logic                     eff_pf_req_valid;
+  logic [RVI_WORD_PC_W-1:0] eff_pf_req_pc_w;
+
+  // External FDIP/PF port has priority; otherwise Mode C Shadow Walker feeds idle L1I port
+  assign eff_pf_req_valid = pf_req_valid_i ? 1'b1          : (shadow_pf_valid_o && shadow_pf_l1i);
+  assign eff_pf_req_pc_w  = pf_req_valid_i ? pf_req_pc_w_i : shadow_pf_pc_w_o;
 
   tc_512_rvi #(
     .TC_BANK_UOPS (TC_BANK_UOPS),
@@ -449,8 +471,8 @@ module mtp3t_fe_3g_plus_top
     .tc_uop_cnt_m1_o     (tc_uop_cnt_m1_o),
     .tc_uops_a_o         (tc_uops_a_o),
     .tc_uops_b_o         (tc_uops_b_o),
-    .pf_req_valid_i      (pf_req_valid_i),
-    .pf_req_pc_w_i       (pf_req_pc_w_i),
+    .pf_req_valid_i      (eff_pf_req_valid),
+    .pf_req_pc_w_i       (eff_pf_req_pc_w),
     .pf_req_grant_o      (pf_req_grant_o),
     .l1i_req_valid_o     (l1i_req_valid_o),
     .l1i_req_is_pf_o     (l1i_req_is_pf_o),
@@ -512,6 +534,36 @@ module mtp3t_fe_3g_plus_top
   );
 
   assign predec_redirect_o = predec_redirect;
+
+  // ---------------------------------------------------------------------------
+  // [7] Mode C: Pure-RVI 10.22 KiB Macro-Twig Shadow Prefetcher + TC ITLB Gate
+  // ---------------------------------------------------------------------------
+  rvi_shadow_pf #(
+    .TC_WIN_SIZE         (SHADOW_TC_WIN_SIZE),
+    .TC_ITLB_GATE_THRESH (SHADOW_TC_GATE_THRESH)
+  ) u_rvi_shadow_pf (
+    .clk                    (clk),
+    .rst_n                  (rst_n),
+    .csr_shadow_pf_en_i     (csr_shadow_pf_en_i),
+    .csr_force_itlb_pf_i    (csr_force_itlb_pf_i),
+    .redir_valid_i          (any_redir),
+    .redir_pc_w_i           (s0_pc_w_d),
+    .train_valid_i          (s1_valid_q && !any_redir),
+    .train_src_pc_w_i       (s1_pc_w_q),
+    .train_dst_pc_w_i       (s1_next_pc_w),
+    .tc_resp_valid_i        (tc_resp_valid_o),
+    .tc_hit_i               (tc_hit_o),
+    .pf_req_valid_o         (shadow_pf_valid_o),
+    .pf_req_pc_w_o          (shadow_pf_pc_w_o),
+    .pf_req_l1i_o           (shadow_pf_l1i),
+    .pf_req_l2i_o           (shadow_pf_l2i_o),
+    .pf_req_l1_itlb_o       (shadow_pf_l1_itlb_o),
+    .pf_req_stlb_o          (shadow_pf_stlb_o),
+    .pf_req_hop_o           (unused_shadow_hop),
+    .shadow_itlb_gate_en_o  (shadow_itlb_gate_en_o),
+    .cnt_shadow_emit_o      (cnt_shadow_emit_o),
+    .cnt_shadow_itlb_emit_o (cnt_shadow_itlb_emit_o)
+  );
 
   // S1 Pipeline Sideband & Bit-Exact Checkpoint Exports
   assign s1_valid_o      = s1_valid_q && !any_redir;

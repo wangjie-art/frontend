@@ -3,7 +3,7 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
-<title>MTP-3T-TC-3G+ 纯 32-bit RVI 3.0 GHz 前端微架构详细规格书 (Rev 2.0)</title>
+<title>MTP-3T-TC-3G+ 纯 32-bit RVI 3.0 GHz 前端微架构详细规格书 (Rev 2.1)</title>
 <style>
   :root {
     --bg: #f8fafc;
@@ -283,16 +283,16 @@
 
 <nav class="sidebar">
   <div class="brand">MTP-3T-TC-3G+ Spec</div>
-  <div class="doc-ver">RV64 Pure 32-bit RVI • 3.0 GHz<br>Rev 2.0 • Commit <code>956137e</code><br>2026-12-16</div>
+  <div class="doc-ver">RV64 Pure 32-bit RVI • 3.0 GHz<br>Rev 2.1 • Pure-RVI Predec + Mode C<br>2026-12-16</div>
   <ul>
     <li><a href="#sec1">1. 架构总览与纯 RVI 约束</a></li>
     <li><a href="#sec2">2. 3.0 GHz 流水线与系统框图</a></li>
     <li><a href="#sec3">3. S1 真零气泡、Mini-TAGE 与 6 槽 GHR</a></li>
     <li><a href="#sec4">4. S2 MainFTB 与方向保留规则</a></li>
     <li><a href="#sec5">5. 提前 S3 与 2-Entry ASB 状态机</a></li>
-    <li><a href="#sec6">6. 512 项纯 RVI Trace Cache (64 KiB)</a></li>
+    <li><a href="#sec6">6. TC-512、RVI 预译码反馈与 Mode C 预取</a></li>
     <li><a href="#sec7">7. 位级 SRAM 与 3.0 GHz 时序审计</a></li>
-    <li><a href="#sec8">8. SPEC CPU2006 全量实测数据</a></li>
+    <li><a href="#sec8">8. SPEC06 与云端大足迹实测数据</a></li>
     <li><a href="#sec9">9. 历史气泡回归审计 (wangjie-1215)</a></li>
     <li><a href="#sec10">10. 顶层接口规范、RTL 与验证指南</a></li>
   </ul>
@@ -300,9 +300,9 @@
 
 <main>
   <header class="hero">
-    <div class="hero-badge">SEMANTAGE-MTP-192 • PURE 32-BIT RVI • 3.0 GHz (333 ps) • REV 2.0 (956137e)</div>
+    <div class="hero-badge">SEMANTAGE-MTP-192 • PURE 32-BIT RVI • 3.0 GHz (333 ps) • REV 2.1</div>
     <h1>MTP-3T-TC-3G+ 前端微架构详细规格书</h1>
-    <p>面向 3.0 GHz 商用高性能 RV64 乱序核的真零气泡 S1 直驱闭环、3-Taken（32I/6C）宏块预测、3.5 KiB 单拍 S1 Mini-TAGE、提前 S3（ASB）与 64 KiB 解码 Trace Cache 协同前端设计</p>
+    <p>面向 3.0 GHz 商用高性能与云端大足迹 RV64 乱序核的真零气泡 S1 直驱闭环、3-Taken（32I/6C）宏块预测、3.5 KiB 单拍 S1 Mini-TAGE、提前 S3（ASB）、64 KiB 解码 Trace Cache、16-Lane 纯 RVI 预译码反馈与 Mode C 自适应影子预取协同前端设计</p>
   </header>
 
   <div class="kpi-grid">
@@ -438,7 +438,7 @@
         <line x1="788" y1="136" x2="788" y2="155" stroke="#475569" stroke-width="1.3" marker-end="url(#arr)"/>
         <line x1="788" y1="246" x2="788" y2="233" stroke="#2563eb" stroke-width="1.3" marker-end="url(#arr-blue)"/>
       </svg>
-      <div class="svg-caption">图 1：纯 32-bit RVI 版 MTP-3T-TC-3G+ 前端总体数据流与流水级切分（Commit <code>956137e</code>）</div>
+      <div class="svg-caption">图 1：纯 32-bit RVI 版 MTP-3T-TC-3G+ 前端总体数据流与流水级切分（Rev 2.1：含 <code>BE &gt; Predec &gt; S3 &gt; S2 &gt; S1</code> 与 Mode C <code>rvi_shadow_pf.sv</code>）</div>
     </div>
 
     <table>
@@ -956,6 +956,22 @@ s2_slot_mask_o = s2_hit_o ? s2_hit_entry.slot_mask : '0; // 供顶层 mtage_ghr_
       </svg>
       <div class="svg-caption">图 6：<code>tc_512_rvi.sv</code> 连续 6 拍波形：TC 命中让口预取（T1/T3）、TC 缺失抢占 L1I（T2）与 <code>FENCE.I</code> 拦杀旧 TFB（T4→T5）</div>
     </div>
+
+    <h3>6.4 纯 32-bit RVI 16-Lane 预译码反馈与 SPE 语义前馈（<code>rvi_predec_fb.sv</code>）</h3>
+    <p>由于锁死纯 32-bit RVI（无 RVC），每条 64B L1I 取指行严格切分为 <strong>16 条对齐 32-bit 指令槽</strong>，彻底省去 16~32 路变长定界树，使 <code>rtl/rvi_predec_fb.sv</code> 可在 F2 级以纯组合逻辑单拍完成三项闭环任务：</p>
+    <ul>
+      <li><strong>IFU 早期结构纠偏与严格重定向优先级</strong>：实时扫描 16 条指令的 <code>opcode[6:0]</code>，识别 <code>JAL</code>（<code>7'b1101111</code>）、<code>JALR</code>（<code>7'b1100111</code>）与 <code>BRANCH</code>（<code>7'b1100011</code>），在到达后端之前截杀三类前端结构错误：① <strong>False Hit</strong>（FTB 误报跳转但实际行内无控制流指令）；② <strong>Missed JAL</strong>（冷启动或容量缺失漏报无条件直接跳）；③ <strong>Bad Target</strong>（直接跳转目标与 <code>pc_w + imm_w</code> 不一致）。重定向仲裁严格遵循 <code>BE &gt; Predecode &gt; S3 &gt; S2 &gt; S1</code>，同时联动 <code>asb_ahead_ctrl.sv</code>（<code>REDIR_PREDEC = 3'd3</code>）触发 1R1W 回退并按 <code>l1i_resp_ckpt_i.ghr_pre</code> 重建无漂移 GHR。</li>
+      <li><strong>FTB 自动修复（Auto-Repair）</strong>：发现上述结构失配时，自动经 <code>predec_ftb_upd_*</code> 回写 <code>uFTB-512</code> 与 <code>MainFTB-8K</code>（优先级低于外部 Commit/S3 正式训练），消除重复预译码重定向。</li>
+      <li><strong>SPE（PPU + CRCU）语义溯源前馈</strong>：并行提取多达 6 个条件分支槽的 <code>rs1/rs2</code> 寄存器号与 <code>rs2 == x0</code> 零比较标志，统计本行内写目的寄存器的 <code>SLT/SLTI/SLTU</code>（<code>spe_slt_rd_mask_o[31:0]</code>）与 <code>LOAD</code>（<code>spe_load_rd_mask_o[31:0]</code>）生产者掩码，以及标准 RV64 <code>CALL/RET</code> 信号，直接喂入 S3 侧 SPE（PPU + CRCU）。</li>
+    </ul>
+
+    <h3>6.5 Mode C 10.22 KiB 宏树枝影子预取器与 TC 命中率自适应 L1 ITLB 门控（<code>rvi_shadow_pf.sv</code>）</h3>
+    <p>面向云端高性能大代码足迹场景（如 CBP2025 <code>infra</code> 负载，L1I/L2I 与 L1 ITLB 缺失急剧攀升且 TC-512 命中率降至 67%–71%），本架构<strong>正式保留 Mode C（10.22 KiB 宏树枝影子预取器）</strong>并在 RTL（<code>rtl/rvi_shadow_pf.sv</code>）中引入 <strong>TC 命中率滑动窗口自适应 L1 ITLB 门控</strong>，兼顾云端大足迹收益与 SPEC06 零回退：</p>
+    <ul>
+      <li><strong>512 × 4 路 DirectSynapse 纯 RVI 拓扑游走器</strong>：每条边记录 <code>{valid, src_tag[15:0], dst_pc_w[61:0], conf[1:0], plru}</code>，以 S1 实际演进边 <code>s1_pc_w_q → s1_next_pc_w</code> 训练，稳态下自主超前游走 <strong>MAX_HOPS = 6 跳</strong>；一旦发生任何前端/后端重定向（<code>any_redir</code>），单拍立即以 <code>s0_pc_w_d</code> 重锚游走器起点。</li>
+      <li><strong>分级多层次预取目标</strong>：Hop 1–2 发射 <code>L1I + L2I + STLB</code> 预取及<strong>受门控的 L1 ITLB 预取</strong>；Hop 3 发射 <code>L1I + L2I + STLB</code>；Hop 4–6 仅预热 <code>L2I + STLB</code> 避免提前驱逐热 L1I 行。L1I 端口复用 <code>tc_512_rvi.sv</code> 仲裁器（外部 <code>pf_req_valid_i</code> &gt; Mode C 影子游走器，且仅在 TC 命中取消 Demand L1I 访问或取指空闲时发射）。</li>
+      <li><strong>256 次访问滑动窗口 TC 命中率自适应 L1 ITLB 门控</strong>：硬件统计最近 <code>SHADOW_TC_WIN_SIZE = 256</code> 次 TC 查询的命中数。当 TC 命中率 <strong>&lt; 85.15%</strong>（即窗口命中数 <code>&lt; 218 / 256</code>，对应云端大足迹压力态）时打开 <code>shadow_itlb_gate_en_o = 1</code>，允许 Hop 1–2 写入 L1 ITLB（实测可将云端 L1 ITLB MPKI 压降 <strong>28.2%–32.1%</strong>）；当 TC 命中率 <strong>≥ 85%</strong>（如 SPEC06 <code>403.gcc</code>、<code>infra_0/14</code> 等中小足迹稳态）时自动关闭 L1 ITLB 写入，彻底消除 <code>403.gcc</code> 上 +11.13% 的 L1 ITLB 污染回退。可通过 <code>csr_shadow_pf_en_i</code> / <code>csr_force_itlb_pf_i</code> 进行 CSR 动态开关与调试覆盖。</li>
+    </ul>
   </section>
 
   <!-- Section 7 -->
@@ -1147,6 +1163,74 @@ s2_slot_mask_o = s2_hit_o ? s2_hit_entry.slot_mask : '0; // 供顶层 mtage_ghr_
     <div class="callout">
       <strong>核心工程结论：</strong> 仅投入 <strong>3.500 KiB</strong> 的单拍 S1 Mini-TAGE，就将 <code>403.gcc</code> 的 2 拍 Fallback-S3 覆盖砍掉 <strong>61.7%</strong>（15.58% → 5.96%），平均气泡近乎腰斩（-47.6%），使 3.0 GHz 可落地的 <strong>MTP-3T-TC-3G+</strong> 在 <code>gcc</code> 上达到无时序约束 R6 极限（8.75 IPC）的 <strong>73.1%</strong>，且较 R0 2-Taken 基线双双实现 <strong>~70%</strong> 的端到端吞吐跃升。
     </div>
+
+    <h3>8.2 云端大足迹 4 模式预取实测与 Mode C 保留依据（CBP2025 <code>infra</code> + SPEC06）</h3>
+    <p>在 TC-512 + 32 KiB 4-way L1I + 256 KiB 8-way L2I + 64 项 L1 ITLB + 1024 项 L2 STLB 同源仿真框架下，对比 4 种预取配置：<strong>Mode A</strong>（纯 Demand）、<strong>Mode B</strong>（FDIP + TC-512）、<strong>Mode C</strong>（10.22 KiB 宏树枝影子预取器 + FDIP）与 <strong>Mode D</strong>（&lt; 1 KiB 64 项小表关联器 + Next-2-Line）：</p>
+    <table>
+      <thead>
+        <tr>
+          <th>负载（TC-512 命中率）</th>
+          <th class="num">Mode A Demand</th>
+          <th class="num">Mode B FDIP</th>
+          <th class="num">Mode C Shadow10K (vs B)</th>
+          <th class="num">Mode D CloudPF_1K (vs B)</th>
+          <th class="num">Mode C L1I / L1 ITLB MPKI 降幅</th>
+        </tr>
+      </thead>
+      <tbody>
+        <tr class="hl">
+          <td><strong>infra_9</strong>（TC 69.98%）</td>
+          <td class="num">2.5308</td>
+          <td class="num">3.9199</td>
+          <td class="num"><strong>4.0579 (+3.52%)</strong></td>
+          <td class="num">3.8811 (-0.99%)</td>
+          <td class="num">L1I -14.7% / ITLB -28.2%</td>
+        </tr>
+        <tr class="hl">
+          <td><strong>infra_11</strong>（TC 71.03%）</td>
+          <td class="num">2.6465</td>
+          <td class="num">4.1597</td>
+          <td class="num"><strong>4.3201 (+3.86%)</strong></td>
+          <td class="num">4.1096 (-1.20%)</td>
+          <td class="num">L1I -15.9% / ITLB -30.1%</td>
+        </tr>
+        <tr class="hl">
+          <td><strong>infra_12</strong>（TC 67.00%）</td>
+          <td class="num">2.4064</td>
+          <td class="num">3.8667</td>
+          <td class="num"><strong>4.0339 (+4.32%)</strong></td>
+          <td class="num">3.8168 (-1.29%)</td>
+          <td class="num">L1I -17.1% / ITLB -32.1%</td>
+        </tr>
+        <tr>
+          <td><strong>infra_0 / 14 / 5</strong>（TC 95.3%–99.9%）</td>
+          <td class="num">—</td>
+          <td class="num">7.98 / 8.18 / 14.47</td>
+          <td class="num">7.98 (+0.05%) / 8.18 / 14.47</td>
+          <td class="num">持平或略降</td>
+          <td class="num">TC 命中率 ≥ 85% → ITLB 门控关闭</td>
+        </tr>
+        <tr>
+          <td><strong>SPEC06 400.perlbench</strong>（全量）</td>
+          <td class="num">4.395</td>
+          <td class="num">5.512</td>
+          <td class="num">5.524 (+0.22%)</td>
+          <td class="num">—</td>
+          <td class="num">L1I 2.19→2.19 / ITLB 0.197→0.179</td>
+        </tr>
+        <tr>
+          <td><strong>SPEC06 403.gcc</strong>（全量）</td>
+          <td class="num">4.144</td>
+          <td class="num">4.664</td>
+          <td class="num">4.669 (+0.11%)</td>
+          <td class="num">—</td>
+          <td class="num">未门控 ITLB +11.13% → 门控后清零</td>
+        </tr>
+      </tbody>
+    </table>
+    <div class="callout ok">
+      <strong>云端预取定型结论：</strong> 朴素 &lt; 1 KiB 关联器（Mode D）在重度云端负载上因 64 项抖动引发 L2I 污染（L2I MPKI 上升 4.8%–7.0%），导致 IPC 反降 <code>-0.99% ~ -1.29%</code>；而 <strong>Mode C（10.22 KiB 影子预取器）</strong> 凭借 512×4 拓扑游走深度在 <code>infra_9/11/12</code> 上实现 <strong>+3.52% ~ +4.32%</strong> 的净 IPC 跃升。配合 256 窗口 TC 命中率（&lt; 85.15%）自适应 L1 ITLB 门控，实现了云端大足迹高增益与 SPEC06 零污染的统一。
+    </div>
   </section>
 
   <!-- Section 9 -->
@@ -1279,7 +1363,7 @@ s2_slot_mask_o = s2_hit_o ? s2_hit_entry.slot_mask : '0; // 供顶层 mtage_ghr_
       </thead>
       <tbody>
         <tr>
-          <td rowspan="2"><strong>参数</strong></td>
+          <td rowspan="3"><strong>参数</strong></td>
           <td><code>RESET_PC_W</code></td>
           <td>param [61:0]</td>
           <td>冷复位字对齐起始地址（默认 <code>62'h4000</code>，对应 <code>0x1_0000</code>）</td>
@@ -1288,6 +1372,11 @@ s2_slot_mask_o = s2_hit_o ? s2_hit_entry.slot_mask : '0; // 供顶层 mtage_ghr_
           <td><code>S1_FWD_ON_COLL</code></td>
           <td>param bit</td>
           <td>顶层默认 <code>1'b0</code>：关闭 uFTB/S1 Mini-TAGE 同址旁路以省 ~20 ps 满足 3.0 GHz</td>
+        </tr>
+        <tr>
+          <td><code>SHADOW_TC_WIN_SIZE / GATE_THRESH</code></td>
+          <td>param int (256 / 218)</td>
+          <td>Mode C 影子预取器 TC 命中率滑动窗口长度与 L1 ITLB 门控阈值（<code>&lt; 218/256 ≈ 85.15%</code>）</td>
         </tr>
         <tr>
           <td><strong>全局控制</strong></td>
@@ -1299,7 +1388,7 @@ s2_slot_mask_o = s2_hit_o ? s2_hit_entry.slot_mask : '0; // 供顶层 mtage_ghr_
           <td><strong>外部重定向</strong></td>
           <td><code>be_redirect_i</code> / <code>s3_redirect_i</code> (+ <code>pc_w</code>, <code>ghr</code>)</td>
           <td>in 1b / 62b / 28b</td>
-          <td>后端误预测与 S3 覆盖重定向（严格优先级：<code>BE &gt; S3 &gt; S2 &gt; S1</code>）</td>
+          <td>后端误预测与 S3 覆盖重定向（全前端优先级：<code>BE &gt; Predec &gt; S3 &gt; S2 &gt; S1</code>）</td>
         </tr>
         <tr>
           <td><strong>S3 1R1W 端口</strong></td>
@@ -1311,7 +1400,7 @@ s2_slot_mask_o = s2_hit_o ? s2_hit_entry.slot_mask : '0; // 供顶层 mtage_ghr_
           <td><strong>S1 检查点与旁路</strong></td>
           <td><code>s1_ckpt_o</code>, <code>s1_asb_hit_o</code>, <code>s1_asb_payload_o</code>, <code>asb_state_o</code></td>
           <td>out <code>fe_ckpt_t</code> / 64b</td>
-          <td>位级精确 GHR/预测检查点（供 FTQ/S3/BE 回滚）及 ASB 命中直通载荷</td>
+          <td>位级精确 GHR/预测检查点（供 FTQ/Predec/S3/BE 回滚）及 ASB 命中直通载荷</td>
         </tr>
         <tr>
           <td><strong>TC-512 输出</strong></td>
@@ -1319,23 +1408,29 @@ s2_slot_mask_o = s2_hit_o ? s2_hit_entry.slot_mask : '0; // 供顶层 mtage_ghr_
           <td>out 1b / 16×32b×2</td>
           <td>12c 短流水直通 IB/Rename 的双 16-uop 预译码输出与 Bank B 门控标志</td>
         </tr>
-        <tr>
-          <td><strong>L1I / 预取仲裁</strong></td>
-          <td><code>pf_req_valid/pc_w_i</code>, <code>pf_req_grant_o</code>, <code>l1i_req_*</code>, <code>l1i_fetch_cancel_o</code></td>
+        <tr class="hl">
+          <td><strong>L1I / Mode C 预取</strong></td>
+          <td><code>csr_shadow_pf_en_i</code>, <code>csr_force_itlb_pf_i</code>, <code>pf_req_*</code>, <code>l1i_req_*</code>, <code>shadow_pf_*</code>, <code>shadow_itlb_gate_en_o</code></td>
           <td>in/out 1b / 62b</td>
-          <td>32 KiB 单 Bank L1I 仲裁接口：TC 命中取消取指并授权影子预取器</td>
+          <td>单 Bank L1I 仲裁（外部 PF &gt; Mode C 影子游走器）及 L2I/L1 ITLB/STLB 预取与门控状态</td>
+        </tr>
+        <tr class="hl">
+          <td><strong>预译码反馈 &amp; SPE</strong></td>
+          <td><code>l1i_resp_*</code>, <code>predec_redirect_o</code>, <code>predec_false_hit/missed_jal/bad_target_o</code>, <code>spe_*</code></td>
+          <td>in/out 16×32b / 32b</td>
+          <td>16-Lane 纯 RVI 预译码纠偏、FTB 自动修复及 SPE（<code>PPU+CRCU</code>）语义前馈接口</td>
         </tr>
         <tr class="hl">
           <td><strong>性能遥测 CSR</strong></td>
-          <td><code>cnt_s1_zero_bub_o</code>, <code>cnt_bpu_bubble_o</code>, <code>cnt_asb_*</code>, <code>cnt_s2_redir_o</code>, <code>cnt_tc_*</code></td>
-          <td>out 7 × 32b</td>
-          <td>零气泡发射拍数、BPU 气泡拍数、ASB 命中/回退、S2 重定向与 TC 命中/缺失</td>
+          <td><code>cnt_s1_zero_bub_o</code>, <code>cnt_bpu_bubble_o</code>, <code>cnt_asb_*</code>, <code>cnt_s2_redir_o</code>, <code>cnt_tc_*</code>, <code>cnt_predec_redir_o</code>, <code>cnt_shadow_emit_o</code>, <code>cnt_shadow_itlb_emit_o</code></td>
+          <td>out 10 × 32b</td>
+          <td>零气泡发射、BPU 气泡、ASB、S2、TC、预译码重定向与 Mode C 影子/ITLB 预取发射计数</td>
         </tr>
       </tbody>
     </table>
 
     <h3>10.2 RTL 模块层次与自检测试矩阵</h3>
-    <p>所有纯 32-bit RVI 可综合 RTL 与自检测试平台位于 <code>/tmp/semantage_rtl/</code> 及 Git 仓库 <code>main</code> 分支（Commit <code>956137e</code>，<code>filelist_mtp3t_rvi.f</code> 按编译依赖排序）：</p>
+    <p>所有纯 32-bit RVI 可综合 RTL 与自检测试平台位于 <code>/tmp/semantage_rtl/</code> 及 Git 仓库 <code>main</code> 分支（Rev 2.1，<code>filelist_mtp3t_rvi.f</code> 按编译依赖排序）：</p>
     <table>
       <thead>
         <tr>
@@ -1345,23 +1440,23 @@ s2_slot_mask_o = s2_hit_o ? s2_hit_entry.slot_mask : '0; // 供顶层 mtage_ghr_
         </tr>
       </thead>
       <tbody>
-        <tr><td><code>rtl/mtp3t_rvi_pkg.sv</code></td><td>纯 RVI 参数、结构体与统一 GHR 移位包</td><td><code>MTAGE_TOTAL_BITS == 28672</code>、<code>mtage_ghr_shift_block()</code>、<code>fe_ckpt_t</code></td></tr>
+        <tr><td><code>rtl/mtp3t_rvi_pkg.sv</code></td><td>纯 RVI 参数、结构体与统一 GHR 移位包</td><td><code>MTAGE_TOTAL_BITS == 28672</code>、<code>mtage_ghr_shift_block()</code>、<code>fe_ckpt_t</code>、<code>REDIR_PREDEC</code></td></tr>
         <tr><td><code>rtl/semantage_sram_1r1w.sv</code></td><td>工艺无关 1R1W SRAM 封装</td><td>位级 <code>wmask_i</code> 与可配置 <code>FWD_ON_COLL</code> 旁路</td></tr>
         <tr><td><code>rtl/uftb_512_rvi.sv</code></td><td>S1 真零气泡 2-way uFTB-512</td><td>纯 RVI <code>pc_w + len_m1 + 1</code>、<code>S1_FWD_ON_COLL</code> 与 1b PLRU</td></tr>
         <tr><td><code>rtl/s1_minitage.sv</code></td><td>3.500 KiB 单拍 S1 Mini-TAGE</td><td><code>tb_s1_minitage.sv</code>：冷回退、T1/T2 分配优先级、<code>S1_FWD_ON_COLL</code>、Stall</td></tr>
         <tr><td><code>rtl/main_ftb_8k_rvi.sv</code></td><td>S2 4-way MainFTB-8K</td><td><code>s1_mtage_hit_i</code> 方向保留、<code>s2_slot_mask_o</code> 导出与 S2 覆盖</td></tr>
-        <tr><td><code>rtl/asb_ahead_ctrl.sv</code></td><td>2-Entry ASB 与 1R1W 回退 FSM</td><td><code>tb_asb_ahead_ctrl.sv</code>：2 块回退、稳态 1c 命中、<code>BE&gt;S3&gt;S2</code>、遥测</td></tr>
+        <tr><td><code>rtl/asb_ahead_ctrl.sv</code></td><td>2-Entry ASB 与 1R1W 回退 FSM</td><td><code>tb_asb_ahead_ctrl.sv</code>：2 块回退、稳态 1c 命中、<code>BE&gt;Predec&gt;S3&gt;S2</code>、遥测</td></tr>
         <tr><td><code>rtl/tc_512_rvi.sv</code></td><td>512 项 64 KiB 解码 Trace Cache</td><td><code>tb_tc_512_rvi.sv</code>：Bank B 门控、L1I/PF 仲裁、1c <code>FENCE.I</code> + Epoch</td></tr>
-        <tr class="hl"><td><code>rtl/mtp3t_fe_3g_plus_top.sv</code></td><td>MTP-3T-TC-3G+ 纯 RVI 顶层</td><td><code>tb_mtp3t_fe_3g_plus_top.sv</code>：T1 多槽 GHR 移位、T2 零气泡 <code>B0→B1→B0</code>、T3 ASB/TC 稳态、T4 S3 检查点回滚、T5 <code>FENCE.I</code></td></tr>
+        <tr class="ok"><td><code>rtl/rvi_predec_fb.sv</code></td><td>16-Lane 纯 RVI 预译码反馈与 SPE 前馈</td><td>T6：False Hit / Missed JAL / Bad Target 纠偏、FTB 自动修复、SPE 掩码提取</td></tr>
+        <tr class="ok"><td><code>rtl/rvi_shadow_pf.sv</code></td><td>Mode C 10.22 KiB 影子预取器 + ITLB 门控</td><td>T7：<code>B0↔B1</code> 自主拓扑游走发射、<code>FENCE.I</code> 低 TC 命中率开启 L1 ITLB 门控</td></tr>
+        <tr class="hl"><td><code>rtl/mtp3t_fe_3g_plus_top.sv</code></td><td>MTP-3T-TC-3G+ 纯 RVI 顶层</td><td><code>tb_mtp3t_fe_3g_plus_top.sv</code>：T1 多槽 GHR、T2 零气泡、T3 ASB/TC、T4 S3 回滚、T5 <code>FENCE.I</code>、T6 预译码反馈、T7 Mode C 影子预取</td></tr>
       </tbody>
     </table>
 
-    <pre><code># Verilator 完整 Lint + 单元/顶层集成回归（内网 EDA / LSF 集群）
+    <pre><code># Verilator 完整 Lint + 顶层 7 场景（T1–T7）集成回归（内网 EDA / LSF 集群）
 cd /private/tmp/frontend_repo
 verilator --binary --sv --timing -Wall -Wno-UNUSED -Wno-UNDRIVEN \
-  rtl/mtp3t_rvi_pkg.sv rtl/semantage_sram_1r1w.sv rtl/uftb_512_rvi.sv \
-  rtl/s1_minitage.sv rtl/main_ftb_8k_rvi.sv rtl/asb_ahead_ctrl.sv \
-  rtl/tc_512_rvi.sv rtl/mtp3t_fe_3g_plus_top.sv tb/tb_mtp3t_fe_3g_plus_top.sv \
+  -f filelist_mtp3t_rvi.f tb/tb_mtp3t_fe_3g_plus_top.sv \
   --top-module tb_mtp3t_fe_3g_plus_top -o obj_dir/Vtop &amp;&amp; ./obj_dir/Vtop</code></pre>
   </section>
 </main>

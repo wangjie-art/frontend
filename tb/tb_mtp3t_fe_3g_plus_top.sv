@@ -11,6 +11,7 @@
 //   [5] Verify 1-cycle FENCE.I flushes TC-512 cleanly
 //   [6] Verify Pure-RVI Predecode Feedback: Missed-JAL redirect, ASB squash,
 //       FTB auto-repair & SPE (SLT/Load/Call) semantic extraction
+//   [7] Verify Mode C Shadow Prefetcher & TC-Hit-Rate Sliding-Window ITLB Gate
 // Standard    : SystemVerilog-2012/2017
 // =============================================================================
 
@@ -64,6 +65,8 @@ module tb_mtp3t_fe_3g_plus_top;
   logic [15:0][31:0]                     tc_uops_a;
   logic [15:0][31:0]                     tc_uops_b;
 
+  logic                                  csr_shadow_pf_en;
+  logic                                  csr_force_itlb_pf;
   logic                                  pf_req_valid;
   logic [RVI_WORD_PC_W-1:0]              pf_req_pc_w;
   logic                                  pf_req_grant;
@@ -71,6 +74,12 @@ module tb_mtp3t_fe_3g_plus_top;
   logic                                  l1i_req_is_pf;
   logic [RVI_WORD_PC_W-1:0]              l1i_req_pc_w;
   logic                                  l1i_fetch_cancel;
+  logic                                  shadow_pf_valid;
+  logic [RVI_WORD_PC_W-1:0]              shadow_pf_pc_w;
+  logic                                  shadow_pf_l2i;
+  logic                                  shadow_pf_l1_itlb;
+  logic                                  shadow_pf_stlb;
+  logic                                  shadow_itlb_gate_en;
 
   logic                                  l1i_resp_valid;
   logic [RVI_WORD_PC_W-1:0]              l1i_resp_pc_w;
@@ -122,6 +131,8 @@ module tb_mtp3t_fe_3g_plus_top;
   logic [31:0]                           cnt_s1_zero_bub;
   logic [31:0]                           cnt_bpu_bubble;
   logic [31:0]                           cnt_predec_redir;
+  logic [31:0]                           cnt_shadow_emit;
+  logic [31:0]                           cnt_shadow_itlb_emit;
 
   fe_ckpt_t                              saved_ckpt;
   int unsigned                           err_cnt = 0;
@@ -132,8 +143,10 @@ module tb_mtp3t_fe_3g_plus_top;
   end
 
   mtp3t_fe_3g_plus_top #(
-    .RESET_PC_W     (B0_PC_W),
-    .S1_FWD_ON_COLL (1'b0)
+    .RESET_PC_W            (B0_PC_W),
+    .S1_FWD_ON_COLL        (1'b0),
+    .SHADOW_TC_WIN_SIZE    (8),
+    .SHADOW_TC_GATE_THRESH (7)
   ) dut (
     .clk                    (clk),
     .rst_n                  (rst_n),
@@ -170,6 +183,8 @@ module tb_mtp3t_fe_3g_plus_top;
     .tc_uop_cnt_m1_o        (tc_uop_cnt_m1),
     .tc_uops_a_o            (tc_uops_a),
     .tc_uops_b_o            (tc_uops_b),
+    .csr_shadow_pf_en_i     (csr_shadow_pf_en),
+    .csr_force_itlb_pf_i    (csr_force_itlb_pf),
     .pf_req_valid_i         (pf_req_valid),
     .pf_req_pc_w_i          (pf_req_pc_w),
     .pf_req_grant_o         (pf_req_grant),
@@ -177,6 +192,12 @@ module tb_mtp3t_fe_3g_plus_top;
     .l1i_req_is_pf_o        (l1i_req_is_pf),
     .l1i_req_pc_w_o         (l1i_req_pc_w),
     .l1i_fetch_cancel_o     (l1i_fetch_cancel),
+    .shadow_pf_valid_o      (shadow_pf_valid),
+    .shadow_pf_pc_w_o       (shadow_pf_pc_w),
+    .shadow_pf_l2i_o        (shadow_pf_l2i),
+    .shadow_pf_l1_itlb_o    (shadow_pf_l1_itlb),
+    .shadow_pf_stlb_o       (shadow_pf_stlb),
+    .shadow_itlb_gate_en_o  (shadow_itlb_gate_en),
     .l1i_resp_valid_i       (l1i_resp_valid),
     .l1i_resp_pc_w_i        (l1i_resp_pc_w),
     .l1i_resp_insns_i       (l1i_resp_insns),
@@ -221,7 +242,9 @@ module tb_mtp3t_fe_3g_plus_top;
     .cnt_tc_miss_o          (cnt_tc_miss),
     .cnt_s1_zero_bub_o      (cnt_s1_zero_bub),
     .cnt_bpu_bubble_o       (cnt_bpu_bubble),
-    .cnt_predec_redir_o     (cnt_predec_redir)
+    .cnt_predec_redir_o     (cnt_predec_redir),
+    .cnt_shadow_emit_o      (cnt_shadow_emit),
+    .cnt_shadow_itlb_emit_o (cnt_shadow_itlb_emit)
   );
 
   initial clk = 1'b0;
@@ -254,7 +277,9 @@ module tb_mtp3t_fe_3g_plus_top;
     s3_redirect          = 1'b0;
     s3_redir_pc_w        = '0;
     s3_redir_ghr         = '0;
-    pf_req_valid         = 1'b1;
+    csr_shadow_pf_en     = 1'b1;
+    csr_force_itlb_pf    = 1'b0;
+    pf_req_valid         = 1'b0;
     pf_req_pc_w          = 62'h0000_0000_0080_0000;
     l1i_resp_valid       = 1'b0;
     l1i_resp_pc_w        = '0;
@@ -404,6 +429,22 @@ module tb_mtp3t_fe_3g_plus_top;
           "T6: Predecode redirect steers S0/S1 to exact JAL target with intact GHR");
     check(cnt_predec_redir == 32'd1,
           "T6: Predecode redirect telemetry counter incremented");
+
+    // -------------------------------------------------------------------------
+    // [7] Mode C Shadow Prefetcher & TC-Hit-Rate Adaptive ITLB Gate Check
+    //     Post-FENCE.I fetches miss TC-512 -> sliding window (<7/8 hits) opens
+    //     shadow_itlb_gate_en_o for cloud large-footprint workloads.
+    // -------------------------------------------------------------------------
+    be_redirect   = 1'b1;
+    be_redir_pc_w = B0_PC_W;
+    be_redir_ghr  = '0;
+    tick();
+    be_redirect   = 1'b0;
+    repeat (10) tick();
+    check(cnt_shadow_emit >= 32'd2,
+          "T7: Mode C Shadow Walker autonomously emits prefetches along B0<->B1");
+    check(shadow_itlb_gate_en && (cnt_shadow_itlb_emit >= 32'd1),
+          "T7: Low TC-hit window opens L1 ITLB prefetch gate for cloud footprints");
 
     if (err_cnt == 0) begin
       $display("============================================================");
