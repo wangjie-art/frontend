@@ -43,6 +43,7 @@ module mtp3t_frontend_full_top
   input  logic [RVI_WORD_PC_W-1:0]                smc_inv_pc_w_i,
   input  logic                                    csr_shadow_pf_en_i,
   input  logic                                    csr_force_itlb_pf_i,
+  input  logic                                    csr_rvc_en_i = 1'b1,
 
   // ---------------------------------------------------------------------------
   // Upstream Backend Interface (8-Wide Rename/ROB Dispatch + Redirect + Commit)
@@ -107,7 +108,9 @@ module mtp3t_frontend_full_top
   output logic [31:0]                             cnt_shadow_emit_o,
   output logic [31:0]                             cnt_shadow_itlb_emit_o,
   output logic [31:0]                             cnt_tfb_auto_commit_o,
-  output logic [31:0]                             cnt_disp_uops_o
+  output logic [31:0]                             cnt_disp_uops_o,
+  output logic [31:0]                             cnt_rvc_expanded_o,
+  output logic [31:0]                             cnt_rvc_split_line_o
 );
 
   // ===========================================================================
@@ -195,13 +198,23 @@ module mtp3t_frontend_full_top
   logic                          itlb_resp_page_fault;
   logic [31:0]                   cnt_itlb_hit, cnt_itlb_miss;
 
-  // L1I Response -> Predecode & Decoder
+  // L1I Response -> Cold-Path RVC Expander -> Predecode & Decoder
   logic                          l1i_resp_valid;
   logic [RVI_WORD_PC_W-1:0]      l1i_resp_pc_w;
   logic [15:0][31:0]             l1i_resp_insns;
   fe_ckpt_t                      l1i_resp_ckpt;
   logic [RVI_WORD_PC_W-1:0]      l1i_resp_pred_next_w;
   logic [5:0]                    l1i_resp_ftq_idx;
+
+  logic                          exp_valid;
+  logic [RVI_WORD_PC_W-1:0]      exp_pc_w;
+  logic [15:0][31:0]             exp_insns;
+  logic [15:0]                   exp_is_rvc;
+  logic [4:0]                    exp_valid_cnt;
+  fe_ckpt_t                      exp_ckpt;
+  logic [5:0]                    exp_ftq_idx;
+  logic                          exp_page_fault;
+  logic                          exp_split_pending;
 
   // TFB -> TC-512 wires
   logic                          tc_fill_start;
@@ -304,10 +317,10 @@ module mtp3t_frontend_full_top
     .shadow_pf_l1_itlb_o    (shadow_pf_l1_itlb),
     .shadow_pf_stlb_o       (shadow_pf_stlb),
     .shadow_itlb_gate_en_o  (shadow_itlb_gate_en_o),
-    .l1i_resp_valid_i       (l1i_resp_valid),
-    .l1i_resp_pc_w_i        (l1i_resp_pc_w),
-    .l1i_resp_insns_i       (l1i_resp_insns),
-    .l1i_resp_ckpt_i        (l1i_resp_ckpt),
+    .l1i_resp_valid_i       (exp_valid && !exp_page_fault),
+    .l1i_resp_pc_w_i        (exp_pc_w),
+    .l1i_resp_insns_i       (exp_insns),
+    .l1i_resp_ckpt_i        (exp_ckpt),
     .l1i_resp_pred_next_w_i (l1i_resp_pred_next_w),
     .predec_redirect_o      (predec_redirect),
     .predec_false_hit_o     (predec_false_hit),
@@ -501,6 +514,34 @@ module mtp3t_frontend_full_top
   );
 
   // ===========================================================================
+  // [5b] Cold-Path 1-Cycle Pipelined RV64C Expander (Isolated Outside TC-512)
+  // ===========================================================================
+  rvi_c_expander u_rvc_expander (
+    .clk                  (clk),
+    .rst_n                (rst_n),
+    .rvc_en_i             (csr_rvc_en_i),
+    .flush_i              (be_redirect_i || predec_redirect || fence_i_i),
+    .in_valid_i           (l1i_resp_valid || itlb_resp_page_fault),
+    .in_pc_w_i            (itlb_resp_page_fault ? l1i_req_pc_w : l1i_resp_pc_w),
+    .in_pc_half_i         (1'b0),
+    .in_insns_i           (l1i_resp_insns),
+    .in_ckpt_i            (l1i_resp_ckpt),
+    .in_ftq_idx_i         (l1i_resp_ftq_idx),
+    .in_page_fault_i      (itlb_resp_page_fault),
+    .out_valid_o          (exp_valid),
+    .out_pc_w_o           (exp_pc_w),
+    .out_insns_o          (exp_insns),
+    .out_is_rvc_o         (exp_is_rvc),
+    .out_valid_cnt_o      (exp_valid_cnt),
+    .out_ckpt_o           (exp_ckpt),
+    .out_ftq_idx_o        (exp_ftq_idx),
+    .out_page_fault_o     (exp_page_fault),
+    .split_pending_o      (exp_split_pending),
+    .cnt_rvc_expanded_o   (cnt_rvc_expanded_o),
+    .cnt_rvc_split_line_o (cnt_rvc_split_line_o)
+  );
+
+  // ===========================================================================
   // [6] 16-Wide Pure-RVI Decoder + Auto TFB + 64-Entry Dual-Path IB (8-Wide Out)
   // ===========================================================================
   rvi_decode_tfb_ib #(
@@ -519,12 +560,12 @@ module mtp3t_frontend_full_top
     .tc_uops_b_i           (tc_uops_b),
     .tc_pc_w_i             (tc_f2_pc_w_q),
     .tc_ftq_idx_i          (tc_f2_ftq_q),
-    .l1i_resp_valid_i      (l1i_resp_valid || itlb_resp_page_fault),
-    .l1i_resp_pc_w_i       (itlb_resp_page_fault ? l1i_req_pc_w : l1i_resp_pc_w),
-    .l1i_resp_insns_i      (l1i_resp_insns),
-    .l1i_resp_ckpt_i       (l1i_resp_ckpt),
-    .l1i_resp_ftq_idx_i    (l1i_resp_ftq_idx),
-    .l1i_page_fault_i      (itlb_resp_page_fault),
+    .l1i_resp_valid_i      (exp_valid),
+    .l1i_resp_pc_w_i       (exp_pc_w),
+    .l1i_resp_insns_i      (exp_insns),
+    .l1i_resp_ckpt_i       (exp_ckpt),
+    .l1i_resp_ftq_idx_i    (exp_ftq_idx),
+    .l1i_page_fault_i      (exp_page_fault),
     .tc_fill_start_o       (tc_fill_start),
     .tc_fill_commit_o      (tc_fill_commit),
     .tc_fill_pc_w_o        (tc_fill_pc_w),

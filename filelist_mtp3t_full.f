@@ -14,5 +14,6 @@ rtl/rvi_ftq_64.sv
 rtl/rvi_s3_pred_core.sv
 rtl/l1_itlb_64_rvi.sv
 rtl/l1i_32k_rvi.sv
+rtl/rvi_c_expander.sv
 rtl/rvi_decode_tfb_ib.sv
 rtl/mtp3t_frontend_full_top.sv

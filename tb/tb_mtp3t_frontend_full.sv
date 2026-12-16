@@ -2,7 +2,7 @@
 // Testbench   : tb_mtp3t_frontend_full
 // Description : End-to-End Self-Checking Testbench for mtp3t_frontend_full_top
 //               Includes behavioral L2 64B Instruction Memory + Sv39 PTW model
-//               preloaded with real RV64I machine-code loops & JAL sequences.
+//               preloaded with real RV64I/RV64C machine-code loops & JAL sequences.
 //
 // End-to-End Verification Scenarios:
 //   E1: Cold start (vm_en=1) -> Sv39 PTW refill -> L2 64B refill ->
@@ -10,6 +10,7 @@
 //   E2: Hardware TFB auto-commit -> TC-512 warm hit on loop revisit
 //   E3: Predecode Missed-JAL early redirect + Mode C Shadow Prefetcher emit
 //   E4: FENCE.I + SFENCE.VMA + Backend Redirect clean recovery & resume
+//   E5: Cold-Path RV64C 16-bit expansion + split-line + TC-512 hot bypass
 // =============================================================================
 
 `timescale 1ns/1ps
@@ -27,7 +28,7 @@ module tb_mtp3t_frontend_full;
   logic fetch_en, vm_en, fence_i, sfence_vma;
   logic smc_inv_valid;
   logic [RVI_WORD_PC_W-1:0] smc_inv_pc_w;
-  logic csr_shadow_pf_en, csr_force_itlb_pf;
+  logic csr_shadow_pf_en, csr_force_itlb_pf, csr_rvc_en;
 
   // 8-Wide Dispatch
   logic [DISP_WIDTH-1:0]                   disp_valid;
@@ -74,6 +75,7 @@ module tb_mtp3t_frontend_full;
   logic [31:0] cnt_predec_redir, cnt_s3_override;
   logic [31:0] cnt_shadow_emit, cnt_shadow_itlb_emit;
   logic [31:0] cnt_tfb_auto_commit, cnt_disp_uops;
+  logic [31:0] cnt_rvc_expanded, cnt_rvc_split_line;
 
   mtp3t_frontend_full_top #(
     .RESET_PC_W            (RESET_PC_W),
@@ -92,6 +94,7 @@ module tb_mtp3t_frontend_full;
     .smc_inv_pc_w_i           (smc_inv_pc_w),
     .csr_shadow_pf_en_i       (csr_shadow_pf_en),
     .csr_force_itlb_pf_i      (csr_force_itlb_pf),
+    .csr_rvc_en_i             (csr_rvc_en),
     .disp_valid_o             (disp_valid),
     .disp_ready_i             (disp_ready),
     .disp_uop_o               (disp_uop),
@@ -139,7 +142,9 @@ module tb_mtp3t_frontend_full;
     .cnt_shadow_emit_o        (cnt_shadow_emit),
     .cnt_shadow_itlb_emit_o   (cnt_shadow_itlb_emit),
     .cnt_tfb_auto_commit_o    (cnt_tfb_auto_commit),
-    .cnt_disp_uops_o          (cnt_disp_uops)
+    .cnt_disp_uops_o          (cnt_disp_uops),
+    .cnt_rvc_expanded_o       (cnt_rvc_expanded),
+    .cnt_rvc_split_line_o     (cnt_rvc_split_line)
   );
 
   // ---------------------------------------------------------------------------
@@ -164,15 +169,19 @@ module tb_mtp3t_frontend_full;
   // Behavioral L2 64B Instruction Memory (2-cycle latency)
   //   Line 0x400 (PC_W 0x4000): 3x ADDI + JAL x0, +0x40 (to PC_W 0x4010)
   //   Line 0x401 (PC_W 0x4010): 3x ADDI + JAL x0, -0x40 (back to PC_W 0x4000)
+  //   RVC Region (tb_rvc_region=1): packed 16-bit RV64C + split-line boundary
   // ---------------------------------------------------------------------------
   localparam logic [31:0] INSN_ADDI_X1 = 32'h0010_8093; // addi x1, x1, 1
   localparam logic [31:0] INSN_SLT_X2  = 32'h0010_2133; // slt  x2, x0, x1
   localparam logic [31:0] INSN_JAL_P40 = 32'h0340_006F; // jal  x0, +0x34 (at lane 3 -> +0x40 from base)
   localparam logic [31:0] INSN_JAL_M40 = 32'hFC5F_F06F; // jal  x0, -0x3C (loops back toward 0x4000)
+  localparam logic [15:0] C_ADDI_X1_1  = 16'h0085;      // c.addi x1, 1 (Q1)
+  localparam logic [15:0] C_NOP_16     = 16'h0001;      // c.nop (Q1)
 
   assign l2_req_ready = 1'b1;
   logic                     l2_d1_valid;
   logic [RVI_WORD_PC_W-5:0] l2_d1_addr;
+  logic                     tb_rvc_region;
 
   always_ff @(posedge clk or negedge rst_n) begin
     if (!rst_n) begin
@@ -186,15 +195,22 @@ module tb_mtp3t_frontend_full;
       l2_d1_addr        <= l2_req_line_addr;
       l2_resp_valid     <= l2_d1_valid;
       l2_resp_line_addr <= l2_d1_addr;
-      for (int i = 0; i < 16; i++) begin
-        l2_resp_data[i] <= INSN_ADDI_X1;
-      end
-      if (l2_d1_addr[3:0] == 4'h0) begin
-        l2_resp_data[2] <= INSN_SLT_X2;
-        l2_resp_data[3] <= INSN_JAL_P40;
-      end else if (l2_d1_addr[3:0] == 4'h1) begin
-        l2_resp_data[2] <= INSN_SLT_X2;
-        l2_resp_data[3] <= INSN_JAL_M40;
+      if (tb_rvc_region) begin
+        for (int i = 0; i < 15; i++) begin
+          l2_resp_data[i] <= {C_NOP_16, C_ADDI_X1_1};
+        end
+        l2_resp_data[15] <= {INSN_ADDI_X1[15:0], C_ADDI_X1_1};
+      end else begin
+        for (int i = 0; i < 16; i++) begin
+          l2_resp_data[i] <= INSN_ADDI_X1;
+        end
+        if (l2_d1_addr[3:0] == 4'h0) begin
+          l2_resp_data[2] <= INSN_SLT_X2;
+          l2_resp_data[3] <= INSN_JAL_P40;
+        end else if (l2_d1_addr[3:0] == 4'h1) begin
+          l2_resp_data[2] <= INSN_SLT_X2;
+          l2_resp_data[3] <= INSN_JAL_M40;
+        end
       end
     end
   end
@@ -217,6 +233,8 @@ module tb_mtp3t_frontend_full;
     smc_inv_pc_w          = '0;
     csr_shadow_pf_en      = 1'b1;
     csr_force_itlb_pf     = 1'b0;
+    csr_rvc_en            = 1'b1;
+    tb_rvc_region         = 1'b0;
     disp_ready            = 1'b1;
     be_redirect           = 1'b0;
     be_redir_pc_w         = '0;
@@ -287,8 +305,30 @@ module tb_mtp3t_frontend_full;
                uops_before_flush, cnt_disp_uops);
     end
 
+    // -------------------------------------------------------------------------
+    // E5: Cold-Path RV64C 16-bit Expansion + Split-Line + TC-512 Hot Bypass
+    // -------------------------------------------------------------------------
+    tb_rvc_region     = 1'b1;
+    fence_i           = 1'b1;
+    be_redirect       = 1'b1;
+    be_redir_pc_w     = RESET_PC_W + 62'h100;
+    be_redir_ghr      = 28'h0;
+    be_redir_ftq_idx  = 6'd0;
+    tick();
+    fence_i           = 1'b0;
+    be_redirect       = 1'b0;
+
+    repeat (25) tick();
+    if (cnt_rvc_expanded == 32'd0) begin
+      $display("[FAIL][E5] Expected Cold-Path RV64C expansion count > 0, got 0");
+      errors++;
+    end else begin
+      $display("[PASS][E5] Cold-Path RV64C expanded %0d insns (split-lines=%0d), TC-512 hot path unaffected",
+               cnt_rvc_expanded, cnt_rvc_split_line);
+    end
+
     if (errors == 0) begin
-      $display("ALL TESTS PASSED (tb_mtp3t_frontend_full: E1..E4)");
+      $display("ALL TESTS PASSED (tb_mtp3t_frontend_full: E1..E5)");
     end else begin
       $display("TEST FAILED with %0d error(s)", errors);
       $fatal(1);

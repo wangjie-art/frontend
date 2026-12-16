@@ -1,18 +1,20 @@
-# SEMANTAGE-MTP-192 & MTP-3T-TC-3G+: 3.0 GHz Pure 32-bit RVI Standalone RV64 Frontend
+# SEMANTAGE-MTP-192 & MTP-3T-TC-3G+: 3.0 GHz Standalone RV64 Frontend (Rev 4.0)
 
-Production-oriented synthesizable RTL, cycle-accurate frontend/BPU models, SPEC CPU2006 & CBP2025 full-trace results, and microarchitecture specifications for **SEMANTAGE** and the **MTP-3T-TC-3G+ Standalone RV64 Pure 32-bit RVI 3.0 GHz Frontend (Rev 3.0)**.
+Production-oriented synthesizable RTL, cycle-accurate frontend/BPU models, SPEC CPU2006 & CBP2025 full-trace results, 7nm (N7) analytical STA, and microarchitecture specifications for **SEMANTAGE** and the **MTP-3T-TC-3G+ Standalone RV64 3.0 GHz Frontend (Rev 4.0, RVA23-Ready Cold-Path RVC + 64e FA ITLB)**.
 
-## Rev 3.0 Standalone Full Frontend (`mtp3t_frontend_full_top.sv`)
+## Rev 4.0 Standalone Full Frontend (`mtp3t_frontend_full_top.sv`)
 
-- **Hard Architectural Constraint**: Pure 32-bit RVI (`PC[1:0] == 2'b00`, 62-bit word PCs, zero RVC/split-line overhead), **3-Taken `32I/6C` macro-blocks** (`<= 32` insns / `128 B = 2 × 64B` per FTQ entry; TC-512 Bank A+B covers 1–32 uops 1:1, single-bank 64B L1I fetches 16 insns/cyc).
-- **16-File Synthesizable RTL (`filelist_mtp3t_full.f`)**:
+- **Core Architecture**: **3-Taken `32I/6C` macro-blocks** (`<= 32` insns / `128 B = 2 × 64B` per FTQ entry; TC-512 Bank A+B covers 1–32 uops 1:1 with **100% fixed 32-bit internal uops** and 12c hot-path recovery), **Cold-Path RVC Isolation** (`rvi_c_expander.sv`, 1-cycle pipelined 16→32 expander + split-line residual buffer + `csr_rvc_en_i` bypass strictly on L1I miss path, `13c → 14c` cold latency, zero perturbation to TC-512/BPU critical path), and **64-Entry Fully-Associative Sv39 L1 ITLB** (`l1_itlb_64_rvi.sv`, 63-bit Tree-PLRU).
+- **17-File Synthesizable RTL (`filelist_mtp3t_full.f`, 280/280 ports statically audited)**:
   - **Core (`mtp3t_fe_3g_plus_top.sv`)**: True 0-bubble S1→S0 direct drive, 2-way uFTB-512, `3.500 KiB` single-cycle S1 Mini-TAGE, S2 MainFTB-8K, strict 1R1W 2-Entry ASB ahead S3 FSM, `64 KiB` 512-entry decoded Trace Cache (`tc_512_rvi.sv`), 16-lane pure-RVI predecode feedback (`rvi_predec_fb.sv`), and Mode C `10.22 KiB` Macro-Twig Shadow Prefetcher (`rvi_shadow_pf.sv`, Hop 1–3 L1I + 256-window `< 85.15%` TC-hit-rate adaptive L1 ITLB gate).
-  - **Full-Frontend Closure**: 64-entry Lookahead FTQ (`rvi_ftq_64.sv`), 1R1W S3 SEMANTAGE+SPE+SemITTAGE-4K+32-RAS core (`rvi_s3_pred_core.sv`), 64-entry Sv39 L1 ITLB (`l1_itlb_64_rvi.sv`), 32 KiB 4-way single-bank L1I + 4-entry non-blocking MSHR (`l1i_32k_rvi.sv`), and 16-wide pure-RVI decoder + hardware TFB + 64-entry dual-path IBuf (`rvi_decode_tfb_ib.sv`).
-- **Verified Pure IBuf Intake Performance (CBP2025 8 Real Traces, No Dispatch Cap)**:
-  - `Base_2T_IB16` **3.9011 IPC** → `3G+_IB16` (current 16-wide IBuf RTL) **6.2680 IPC (+60.67% geomean)** (`10.22–10.28 IPC` on high-TC-hit workloads, `+28.9% ~ +31.7%` on heavy cloud `infra_9/11/12`); Mode C Hop 1–3 L1I verified strictly better than Hop 1–2 on `infra_9/11/12`.
+  - **Full-Frontend Closure**: 64-entry Lookahead FTQ (`rvi_ftq_64.sv`), 1R1W S3 SEMANTAGE+SPE+SemITTAGE-4K+32-RAS core (`rvi_s3_pred_core.sv`), **64-entry Fully-Associative Sv39 L1 ITLB** (`l1_itlb_64_rvi.sv`), 32 KiB 4-way single-bank L1I + 4-entry non-blocking MSHR (`l1i_32k_rvi.sv`), **Cold-Path RV64C Expander** (`rvi_c_expander.sv`), and 16-wide pure-RVI decoder + hardware TFB + 64-entry dual-path IBuf (`rvi_decode_tfb_ib.sv`).
+- **Verified Pure IBuf Intake Performance (CBP2025 8 Real Traces, 16W IBuf, No Dispatch Cap)**:
+  - **All-8 Geomean IPC**: `XS_KMH_V3` **4.2008** → `Rev3_RVI` **6.2680** → **`Rev4_FA_RVC` 6.3978 (+2.07% vs Rev 3.0, +52.30% vs XiangShan Kunminghu V3)**.
+  - **Cloud-3 (`infra_9/11/12`) Geomean IPC**: `XS_KMH_V3` **3.2117** → `Rev3_RVI` **4.0127** → **`Rev4_FA_RVC` 4.2455 (+5.80% vs Rev 3.0, +32.19% vs XS V3)**, cutting Cloud-3 avg `L1I_MPKI` by **-27.03%** (`3.0098 → 2.1961`) and `ITLB_MPKI` by **-16.05%** (`0.2423 → 0.2034`).
+  - **7nm (N7 SSG) Analytical STA**: Limiting path remains S0→S1 zero-bubble loop (`292 ps / 298 ps`, `+6 ps` slack, `≈ 3.06 GHz`); 64e FA ITLB (`244 ps`, `+54 ps`) and parallel-prefix `rvi_c_expander` (`238 ps`, `+60 ps`) add **0 ps** to Fmax.
 - **Full Spec & End-to-End Verification**:
-  - Detailed Rev 3.0 HTML Spec: `docs/mtp3t_tc_3g_plus_rvi_uarch_spec.html`
-  - End-to-End Testbench (E1–E4): `tb/tb_mtp3t_frontend_full.sv`
+  - Detailed Rev 4.0 HTML Spec: `docs/mtp3t_tc_3g_plus_rvi_uarch_spec.html` (Section 12)
+  - End-to-End Testbench (E1–E5): `tb/tb_mtp3t_frontend_full.sv`
   ```bash
   verilator --binary --sv --timing -Wall -Wno-UNUSED -Wno-UNDRIVEN \
     -f filelist_mtp3t_full.f tb/tb_mtp3t_frontend_full.sv \

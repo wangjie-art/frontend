@@ -1602,6 +1602,67 @@ verilator --binary --sv --timing -Wall -Wno-UNUSED -Wno-UNDRIVEN \
   -f filelist_mtp3t_full.f tb/tb_mtp3t_frontend_full.sv \
   --top-module tb_mtp3t_frontend_full -o obj_dir/Vfull &amp;&amp; ./obj_dir/Vfull</code></pre>
   </section>
+
+  <!-- ======================================================================= -->
+  <!-- Section 12: Rev 4.0 Cold-Path RVC, 64e FA ITLB & 7nm N7 STA             -->
+  <!-- ======================================================================= -->
+  <section id="sec12">
+    <h2>12. Rev 4.0 演进：冷路径 RVC 隔离、64 项全相联 ITLB 与 7nm 时序评估</h2>
+    <p>为兼容 <strong>RVA23</strong> 生态并消除云端负载中 16×4 组相联 L1 ITLB 的组冲突短板，Rev 4.0 在<strong>零扰动 TC-512 12c 热路径与 3.0 GHz BPU 关键路径</strong>的前提下完成两项高 ROI 硬件升级（<code>filelist_mtp3t_full.f</code> 升级为 <strong>17 个</strong>可综合 SV 文件，顶层 7 个子模块共 <code>280/280</code> 端口静态核对 0 误码）：</p>
+    <ul>
+      <li><strong>冷路径 RVC 隔离（<code>rtl/rvi_c_expander.sv</code>）：</strong>在 <code>l1i_32k_rvi</code> 与 <code>rvi_predec_fb</code>/<code>rvi_decode_tfb_ib</code> 之间插入 1 拍流水级 RV64C 16-bit→32-bit 规范展开器（含并行前缀边界扫描 + 1 项跨 64B 缓存行残余半字缓冲 + Q0/Q1/Q2 展开 + <code>csr_rvc_en_i</code> 旁路开关）。冷路径恢复延迟仅 <code>13c → 14c</code>，<strong>TC-512 热路径保持 100% 纯 32-bit 定长微操作与 12c 恢复延迟</strong>。</li>
+      <li><strong>64 项全相联 Sv39 L1 ITLB（<code>rtl/l1_itlb_64_rvi.sv</code>）：</strong>由 16×4 组相联升级为 <strong>64 项全相联 CAM + 63-bit 二叉树 Tree-PLRU</strong>，外部接口零变更，支持 1 拍 <code>SFENCE.VMA</code> 与 Mode C 门控预取写入。</li>
+    </ul>
+
+    <h3>12.1 Rev 4.0 vs Rev 3.0 vs 香山昆明湖 V3 实测对比（CBP2025 8 条 Trace，16W IBuf）</h3>
+    <table>
+      <thead>
+        <tr>
+          <th>架构配置</th>
+          <th>All-8 Geomean IPC</th>
+          <th>云端 3 Trace Geomean IPC</th>
+          <th>云端 3 Trace 平均 L1I MPKI</th>
+          <th>云端 3 Trace 平均 ITLB MPKI</th>
+          <th>相对香山 V3 (All-8 / 云端)</th>
+        </tr>
+      </thead>
+      <tbody>
+        <tr><td><code>XS_KMH_V3</code> (64B/1T/64K I$/48e FA)</td><td>4.2008</td><td>3.2117</td><td>1.4215</td><td>0.1086</td><td>Baseline</td></tr>
+        <tr><td><code>Rev3_RVI</code> (128B/3T/TC512/16×4 ITLB)</td><td>6.2680</td><td>4.0127</td><td>3.0098</td><td>0.2423</td><td>+49.21% / +24.94%</td></tr>
+        <tr><td><code>Rev4_FA_ITLB</code> (+64e FA Tree-PLRU)</td><td>6.2690</td><td>4.0130</td><td>3.0098</td><td>0.2388</td><td>+49.23% / +24.95%</td></tr>
+        <tr class="ok"><td><strong><code>Rev4_FA_RVC</code> (+冷路径 RVC 25% 压缩)</strong></td><td><strong>6.3978</strong></td><td><strong>4.2455</strong></td><td><strong>2.1961 (-27.0%)</strong></td><td><strong>0.2034 (-16.1%)</strong></td><td><strong>+52.30% / +32.19%</strong></td></tr>
+      </tbody>
+    </table>
+    <p>注：<code>Rev4_FA_ITLB</code> 在中脚印云端负载 <code>infra_0/infra_4</code> 上将 ITLB MPKI 分别压降 <strong>-55.2%</strong>（<code>0.0210 → 0.0094</code>）与 <strong>-77.3%</strong>（<code>0.0233 → 0.0053</code>）；<code>Rev4_FA_RVC</code> 在重云端 <code>infra_9/11/12</code> 上实现 <strong>+5.80%</strong> 相对 Rev 3.0 增益（<code>L1I MPKI -27.03%</code>，<code>ITLB MPKI -16.05%</code>），并在 <code>infra_0/4</code> 等高 TC 命中场景可通过 <code>csr_rvc_en_i = 0</code> 规避 1 拍冷路径展开延迟。</p>
+
+    <h3>12.2 7nm (TSMC N7 SSG 0.75V/125°C) 分级静态时序分析（解析模型）</h3>
+    <p>基于 TSMC N7 SSG 工艺解析模型（目标 <strong>3.0 GHz = 333 ps</strong>，时钟偏斜/抖动/OCV 扣除 <code>35 ps</code>，寄存器到寄存器可用预算 <code>298 ps</code>；LVT/SVT 混合 <code>1 FO4 ≈ 12.0 ps</code>，触发器 <code>t_cq+t_su ≈ 22 ps</code>；无本地 DC/PDK 实测综合，供前期架构签核参考）：</p>
+    <table>
+      <thead>
+        <tr>
+          <th>关键流水级 / 模块</th>
+          <th>FF (ps)</th>
+          <th>SRAM / CAM (ps)</th>
+          <th>组合逻辑 (FO4 / ps)</th>
+          <th>互连 RC (ps)</th>
+          <th>总延迟 (ps)</th>
+          <th>余量 Slack (ps)</th>
+          <th>估算 Fmax</th>
+        </tr>
+      </thead>
+      <tbody>
+        <tr class="hl"><td><strong>S0→S1 零气泡环路（uFTB-512 + Mini-TAGE）</strong></td><td>22</td><td>140</td><td>9.0 / 108</td><td>22</td><td><strong>292</strong></td><td><strong>+6</strong></td><td><strong>3.06 GHz</strong></td></tr>
+        <tr><td>S3 SEMANTAGE-192 + SPE + SemITTAGE</td><td>22</td><td>168</td><td>6.0 / 72</td><td>26</td><td>288</td><td>+10</td><td>3.10 GHz</td></tr>
+        <tr><td>S2 MainFTB-8K（2 拍流水）</td><td>22</td><td>172</td><td>5.0 / 60</td><td>28</td><td>282</td><td>+16</td><td>3.15 GHz</td></tr>
+        <tr><td>TC-512 热路径（F1 Tag+Data SRAM）</td><td>22</td><td>178</td><td>3.0 / 36</td><td>32</td><td>268</td><td>+30</td><td>3.30 GHz</td></tr>
+        <tr><td>32 KiB 4 路 L1I（F1 SRAM）</td><td>22</td><td>175</td><td>2.0 / 24</td><td>28</td><td>249</td><td>+49</td><td>3.52 GHz</td></tr>
+        <tr class="ok"><td><strong>64 项全相联 Sv39 L1 ITLB（Rev 4.0）</strong></td><td>22</td><td>118 (CAM)</td><td>6.0 / 72</td><td>32</td><td><strong>244</strong></td><td><strong>+54</strong></td><td><strong>3.58 GHz</strong></td></tr>
+        <tr class="ok"><td><strong>冷路径 <code>rvi_c_expander</code>（并行前缀扫描，Rev 4.0）</strong></td><td>22</td><td>0</td><td>15.0 / 180</td><td>36</td><td><strong>238</strong></td><td><strong>+60</strong></td><td><strong>3.66 GHz</strong></td></tr>
+        <tr><td>16 宽纯 RVI 译码 + TFB + IBuf 入队</td><td>22</td><td>0</td><td>13.0 / 156</td><td>40</td><td>218</td><td>+80</td><td>3.95 GHz</td></tr>
+      </tbody>
+    </table>
+    <p>结论：全前端 Fmax 瓶颈严格保持在 <strong>S0→S1 零气泡预测环路（292 ps，+6 ps 余量，≈ 3.06 GHz）</strong>；Rev 4.0 新增的 64 项全相联 ITLB（<code>+54 ps</code>）与冷路径 <code>rvi_c_expander</code>（采用 Kogge-Stone 并行前缀边界扫描，<code>+60 ps</code>）均不在 3.0 GHz 关键路径上，实现零主频损失的 RVA23 兼容与云端 ITLB 冲突消除。</p>
+  </section>
 </main>
 
 </body>
