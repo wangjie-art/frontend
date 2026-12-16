@@ -12,6 +12,12 @@ Production-oriented synthesizable RTL, cycle-accurate frontend/BPU models, SPEC 
   - **All-8 Geomean IPC**: `XS_KMH_V3` **4.2008** → `Rev3_RVI` **6.2680** → **`Rev4_FA_RVC` 6.3978 (+2.07% vs Rev 3.0, +52.30% vs XiangShan Kunminghu V3)**.
   - **Cloud-3 (`infra_9/11/12`) Geomean IPC**: `XS_KMH_V3` **3.2117** → `Rev3_RVI` **4.0127** → **`Rev4_FA_RVC` 4.2455 (+5.80% vs Rev 3.0, +32.19% vs XS V3)**, cutting Cloud-3 avg `L1I_MPKI` by **-27.03%** (`3.0098 → 2.1961`) and `ITLB_MPKI` by **-16.05%** (`0.2423 → 0.2034`).
   - **7nm (N7 SSG) Analytical STA**: Limiting path remains S0→S1 zero-bubble loop (`292 ps / 298 ps`, `+6 ps` slack, `≈ 3.06 GHz`); 64e FA ITLB (`244 ps`, `+54 ps`) and parallel-prefix `rvi_c_expander` (`238 ps`, `+60 ps`) add **0 ps** to Fmax.
+- **TC-512 Semantic Summary Sideband (`+4.125 KiB`, `512 × 66b` `u_spe_sideband` 1R1W SRAM)**:
+  - Closes the SPE (PPU + CRCU) provenance loop on TC-512 hot hits (`{slt_rd_mask[31:0], load_rd_mask[31:0], call_valid, ret_valid}` extracted at `rvi_decode_tfb_ib`, stored on TFB commit, and muxed with cold-path `rvi_predec_fb` into `rvi_s3_pred_core`).
+  - **8-Trace CBP2025 Closed-Loop SPE Evaluation (`10M` insns/trace, C++17)**:
+    - **SPE Coverage**: `1.25%–38.63%` (Cold-Only) → **`100.00%`** (Closed-Loop).
+    - **All-8 Geomean**: S3 MPKI `3.7662 → 2.3303` (**-38.13%**), IBuf IPC `6.3425 → 7.6025` (**+19.87%**).
+    - **Cloud-3 (`infra_9/11/12`) Geomean**: S3 MPKI `13.3824 → 6.7501` (**-49.56%**), IBuf IPC `3.9485 → 5.4580` (**+38.23%**).
 - **Full Spec & End-to-End Verification**:
   - Detailed Rev 4.0 HTML Spec: `docs/mtp3t_tc_3g_plus_rvi_uarch_spec.html` (Section 12)
   - End-to-End Testbench (E1–E5): `tb/tb_mtp3t_frontend_full.sv`

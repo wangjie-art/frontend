@@ -59,6 +59,7 @@ module rvi_decode_tfb_ib
   output logic [BLK_INST_IDX_W-1:0]           tc_fill_uop_cnt_m1_o,
   output logic [15:0][UOP_W-1:0]              tc_fill_uops_a_o,
   output logic [15:0][UOP_W-1:0]              tc_fill_uops_b_o,
+  output logic [65:0]                         tc_fill_spe_summary_o,
 
   // ---------------------------------------------------------------------------
   // 8-Wide Rename / ROB Dispatch Interface (Ready/Valid)
@@ -96,10 +97,18 @@ module rvi_decode_tfb_ib
   logic [15:0]            dec_is_br;
   logic [4:0]             dec_valid_cnt; // 1..16 (truncated after first unconditional JAL/JALR)
   logic [BLK_MAX_SLOTS-1:0] dec_br_mask;
+  logic [31:0]            dec_slt_rd_mask;
+  logic [31:0]            dec_load_rd_mask;
+  logic                   dec_call_valid;
+  logic                   dec_ret_valid;
 
   always_comb begin
-    dec_valid_cnt = 5'd0;
-    dec_br_mask   = '0;
+    dec_valid_cnt    = 5'd0;
+    dec_br_mask      = '0;
+    dec_slt_rd_mask  = 32'd0;
+    dec_load_rd_mask = 32'd0;
+    dec_call_valid   = 1'b0;
+    dec_ret_valid    = 1'b0;
     begin
       logic        stopped;
       logic [2:0]  br_slot;
@@ -163,6 +172,18 @@ module rvi_decode_tfb_ib
 
         if (!stopped) begin
           dec_valid_cnt = dec_valid_cnt + 5'd1;
+          if (((opc == 7'b0110011) || (opc == 7'b0010011)) && ((f3 == 3'b010) || (f3 == 3'b011)) && (rd != 5'd0)) begin
+            dec_slt_rd_mask[rd] = 1'b1;
+          end
+          if ((opc == 7'b0000011) && (rd != 5'd0)) begin
+            dec_load_rd_mask[rd] = 1'b1;
+          end
+          if (((opc == 7'b1101111) || (opc == 7'b1100111)) && ((rd == 5'd1) || (rd == 5'd5))) begin
+            dec_call_valid = 1'b1;
+          end
+          if ((opc == 7'b1100111) && (rd == 5'd0) && ((rs1 == 5'd1) || (rs1 == 5'd5))) begin
+            dec_ret_valid = 1'b1;
+          end
           if (dec_is_br[i] && (br_slot < BLK_MAX_SLOTS[2:0])) begin
             dec_br_mask[br_slot] = 1'b1;
             br_slot              = br_slot + 3'd1;
@@ -185,15 +206,17 @@ module rvi_decode_tfb_ib
   logic [BLK_MAX_SLOTS-1:0]   tfb_br_mask_q;
   logic [BLK_INST_IDX_W-1:0]  tfb_cnt_m1_q;
   logic [15:0][UOP_W-1:0]     tfb_uops_a_q;
+  logic [65:0]                tfb_spe_summary_q;
 
-  assign tc_fill_start_o      = l1i_resp_valid_i && !l1i_page_fault_i && !be_redirect_i && !predec_redirect_i && !fence_i_i;
-  assign tc_fill_commit_o     = tfb_pending_q && !be_redirect_i && !predec_redirect_i && !fence_i_i;
-  assign tc_fill_pc_w_o       = tfb_pc_w_q;
-  assign tc_fill_br_dir_o     = tfb_br_dir_q;
-  assign tc_fill_br_mask_o    = tfb_br_mask_q;
-  assign tc_fill_uop_cnt_m1_o = tfb_cnt_m1_q;
-  assign tc_fill_uops_a_o     = tfb_uops_a_q;
-  assign tc_fill_uops_b_o     = '0;
+  assign tc_fill_start_o       = l1i_resp_valid_i && !l1i_page_fault_i && !be_redirect_i && !predec_redirect_i && !fence_i_i;
+  assign tc_fill_commit_o      = tfb_pending_q && !be_redirect_i && !predec_redirect_i && !fence_i_i;
+  assign tc_fill_pc_w_o        = tfb_pc_w_q;
+  assign tc_fill_br_dir_o      = tfb_br_dir_q;
+  assign tc_fill_br_mask_o     = tfb_br_mask_q;
+  assign tc_fill_uop_cnt_m1_o  = tfb_cnt_m1_q;
+  assign tc_fill_uops_a_o      = tfb_uops_a_q;
+  assign tc_fill_uops_b_o      = '0;
+  assign tc_fill_spe_summary_o = tfb_spe_summary_q;
 
   always_ff @(posedge clk or negedge rst_n) begin
     if (!rst_n) begin
@@ -203,6 +226,7 @@ module rvi_decode_tfb_ib
       tfb_br_mask_q         <= '0;
       tfb_cnt_m1_q          <= '0;
       tfb_uops_a_q          <= '0;
+      tfb_spe_summary_q     <= '0;
       cnt_tfb_auto_commit_o <= 32'd0;
     end else if (be_redirect_i || predec_redirect_i || fence_i_i) begin
       tfb_pending_q <= 1'b0;
@@ -212,12 +236,13 @@ module rvi_decode_tfb_ib
       end
 
       if (tc_fill_start_o && (dec_valid_cnt >= 5'd2 || (|dec_br_mask))) begin
-        tfb_pending_q <= 1'b1;
-        tfb_pc_w_q    <= l1i_resp_pc_w_i;
-        tfb_br_dir_q  <= l1i_resp_ckpt_i.pred_dir;
-        tfb_br_mask_q <= dec_br_mask;
-        tfb_cnt_m1_q  <= dec_valid_cnt - 5'd1;
-        tfb_uops_a_q  <= dec_uop;
+        tfb_pending_q     <= 1'b1;
+        tfb_pc_w_q        <= l1i_resp_pc_w_i;
+        tfb_br_dir_q      <= l1i_resp_ckpt_i.pred_dir;
+        tfb_br_mask_q     <= dec_br_mask;
+        tfb_cnt_m1_q      <= dec_valid_cnt - 5'd1;
+        tfb_uops_a_q      <= dec_uop;
+        tfb_spe_summary_q <= {dec_slt_rd_mask, dec_load_rd_mask, dec_call_valid, dec_ret_valid};
       end else begin
         tfb_pending_q <= 1'b0;
       end

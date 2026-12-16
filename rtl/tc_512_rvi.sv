@@ -59,6 +59,11 @@ module tc_512_rvi
   output logic [BLK_INST_IDX_W-1:0]               tc_uop_cnt_m1_o,    // 0..31 -> 1..32 valid uops
   output logic [TC_BANK_UOPS-1:0][TC_UOP_W-1:0]   tc_uops_a_o,        // Uops 0..15
   output logic [TC_BANK_UOPS-1:0][TC_UOP_W-1:0]   tc_uops_b_o,        // Uops 16..31 (0 if <=16)
+  output logic                                    tc_spe_valid_o,     // TC-hit SPE semantic summary valid
+  output logic [31:0]                             tc_spe_slt_rd_mask_o,
+  output logic [31:0]                             tc_spe_load_rd_mask_o,
+  output logic                                    tc_spe_call_valid_o,
+  output logic                                    tc_spe_ret_valid_o,
 
   // ---------------------------------------------------------------------------
   // 32 KiB Single-Bank L1I Port Arbitration Interface
@@ -85,6 +90,7 @@ module tc_512_rvi
   input  logic [BLK_INST_IDX_W-1:0]               fill_uop_cnt_m1_i,
   input  logic [TC_BANK_UOPS-1:0][TC_UOP_W-1:0]   fill_uops_a_i,
   input  logic [TC_BANK_UOPS-1:0][TC_UOP_W-1:0]   fill_uops_b_i,
+  input  logic [65:0]                             fill_spe_summary_i, // {slt[31:0], load[31:0], call, ret}
   output logic                                    fill_squashed_o,    // 1 = squashed by FENCE.I epoch
 
   // ---------------------------------------------------------------------------
@@ -300,6 +306,28 @@ module tc_512_rvi
   );
 
   // ---------------------------------------------------------------------------
+  // TC-512 Semantic Summary Sideband SRAM (512 x 66b = 4.125 KiB)
+  //   Maintains SPE (PPU + CRCU) provenance on TC-512 hot hits
+  // ---------------------------------------------------------------------------
+  logic [65:0] s2_spe_summary_rdata;
+
+  semantage_sram_1r1w #(
+    .DEPTH       (TC_SETS * TC_WAYS), // 512 entries
+    .DATA_WIDTH  (66),                // {slt_rd_mask[31:0], load_rd_mask[31:0], call, ret}
+    .FWD_ON_COLL (1'b1)
+  ) u_spe_sideband (
+    .clk     (clk),
+    .rst_n   (rst_n),
+    .re_i    (s1_any_hit && !req_stall_i),
+    .raddr_i (s1_data_raddr),
+    .rdata_o (s2_spe_summary_rdata),
+    .we_i    (fill_do_write),
+    .waddr_i (fill_line_addr),
+    .wdata_i (fill_spe_summary_i),
+    .wmask_i (66'h3_FFFF_FFFF_FFFF_FFFF)
+  );
+
+  // ---------------------------------------------------------------------------
   // Stage 1 -> Stage 2 Output Registers & 32 KiB Single-Bank L1I Arbiter
   // ---------------------------------------------------------------------------
   logic                      s2_valid_q;
@@ -331,13 +359,18 @@ module tc_512_rvi
       pf_req_grant_o  = 1'b0;
     end
 
-    tc_resp_valid_o    = s2_valid_q;
-    tc_hit_o           = s2_valid_q && s2_hit_q;
-    tc_miss_o          = s2_valid_q && !s2_hit_q;
-    tc_bank_b_active_o = s2_valid_q && s2_hit_q && s2_bank_b_en_q;
-    tc_uop_cnt_m1_o    = s2_uop_cnt_m1_q;
-    tc_uops_a_o        = tc_hit_o ? s2_bank_a_rdata : '0;
-    tc_uops_b_o        = (tc_hit_o && s2_bank_b_en_q) ? s2_bank_b_rdata : '0;
+    tc_resp_valid_o       = s2_valid_q;
+    tc_hit_o              = s2_valid_q && s2_hit_q;
+    tc_miss_o             = s2_valid_q && !s2_hit_q;
+    tc_bank_b_active_o    = s2_valid_q && s2_hit_q && s2_bank_b_en_q;
+    tc_uop_cnt_m1_o       = s2_uop_cnt_m1_q;
+    tc_uops_a_o           = tc_hit_o ? s2_bank_a_rdata : '0;
+    tc_uops_b_o           = (tc_hit_o && s2_bank_b_en_q) ? s2_bank_b_rdata : '0;
+    tc_spe_valid_o        = tc_hit_o;
+    tc_spe_slt_rd_mask_o  = tc_hit_o ? s2_spe_summary_rdata[65:34] : 32'd0;
+    tc_spe_load_rd_mask_o = tc_hit_o ? s2_spe_summary_rdata[33:2]  : 32'd0;
+    tc_spe_call_valid_o   = tc_hit_o ? s2_spe_summary_rdata[1]     : 1'b0;
+    tc_spe_ret_valid_o    = tc_hit_o ? s2_spe_summary_rdata[0]     : 1'b0;
   end
 
   // Helper: 3-bit Tree-PLRU Update (marks accessed way as MRU)

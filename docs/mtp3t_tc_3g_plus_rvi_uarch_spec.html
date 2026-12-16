@@ -1665,5 +1665,11 @@ verilator --binary --sv --timing -Wall -Wno-UNUSED -Wno-UNDRIVEN \
   </section>
 </main>
 
+
+  <section style="margin-top:24px;padding:16px 20px;border:1px solid #334155;border-radius:10px;background:#0f172a;color:#e2e8f0;">
+    <h3 style="margin-top:0;color:#38bdf8;">12.6 TC-512 Semantic Summary Sideband (+4.125 KiB, Closed-Loop SPE)</h3>
+    <p>To prevent SPE (PPU + CRCU) provenance from stalling during TC-512 hot hits, <code>rvi_decode_tfb_ib.sv</code> extracts a 66-bit block semantic summary (<code>{slt_rd_mask[31:0], load_rd_mask[31:0], call_valid, ret_valid}</code>) on TFB assembly and writes it into a <code>512 × 66b</code> (<b>4.125 KiB</b>) 1R1W sideband SRAM (<code>u_spe_sideband</code> in <code>tc_512_rvi.sv</code>). On TC-512 hits, <code>mtp3t_frontend_full_top.sv</code> merges hot-path <code>tc_spe_*</code> and cold-path <code>spe_*</code> into <code>rvi_s3_pred_core.sv</code>.</p>
+    <p><b>CBP2025 8-Trace Closed-Loop Evaluation (10M insns/trace, C++17):</b> SPE coverage rises from <code>1.25%–38.63%</code> to <b>100.00%</b>; All-8 Geomean S3 MPKI drops from <code>3.7662 → 2.3303</code> (<b>-38.13%</b>) and IBuf IPC rises from <code>6.3425 → 7.6025</code> (<b>+19.87%</b>); Cloud-3 (<code>infra_9/11/12</code>) Geomean S3 MPKI drops from <code>13.3824 → 6.7501</code> (<b>-49.56%</b>) and IBuf IPC rises from <code>3.9485 → 5.4580</code> (<b>+38.23%</b>).</p>
+  </section>
 </body>
 </html>

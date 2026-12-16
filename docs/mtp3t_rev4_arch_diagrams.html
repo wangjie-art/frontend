@@ -373,7 +373,7 @@
           <g class="blk fe-hot" data-id="tc512" onclick="selectFe('tc512')">
             <rect class="box" x="446" y="54" width="480" height="92" rx="12" fill="#142842" stroke="#38bdf8" stroke-width="2"/>
             <text x="686" y="82" text-anchor="middle" fill="#e6edf7" font-size="15" font-weight="700">TC-512 解码追踪缓存 (64 KiB · 512 项 4 路双 Bank)</text>
-            <text x="686" y="104" text-anchor="middle" fill="#38bdf8" font-size="12">Bank A (16×32b) + Bank B (16×32b) · 100% 固定 32-bit 微操作 · 零 RVC 污染</text>
+            <text x="686" y="104" text-anchor="middle" fill="#38bdf8" font-size="12">Bank A+B (32×32b) + 66b SPE 语义旁路 (+4.125 KiB) · 100% 固定 32-bit · 热路径 SPE 100% 闭环</text>
             <text x="686" y="126" text-anchor="middle" fill="#93a4c3" font-size="11.5">F1 Tag+Data SRAM 268ps (+30ps) · 支持 FENCE.I / SMC 精准失效</text>
           </g>
 
@@ -670,7 +670,7 @@ const FE_INFO = {
   tc512: {
     title: 'TC-512 解码追踪缓存（64 KiB 热路径）',
     rtl: 'rtl/tc_512_rvi.sv',
-    desc: '512 项 4 路双 Bank（Bank A + B 各 16×32-bit），1:1 覆盖 32 指令宏块。热命中时完全旁路 ITLB、L1I、RVC 展开与译码，后端误预测恢复仅 12 拍；始终保持 100% 固定 32-bit 微操作。',
+    desc: '512 项 4 路双 Bank（Bank A + B 各 16×32-bit）并伴随 512×66b（+4.125 KiB）SPE 语义摘要旁路 SRAM。热命中时旁路 ITLB/L1I/RVC/译码（12c 恢复），同时向 S3 SPE 持续提供 slt/load/call/ret 语义溯源，实现 100% 闭环。',
     m1: '<span class="badge b-emerald">7nm STA</span> 268 ps / 298 ps (+30 ps) · ≈ 3.30 GHz',
     m2: '<span class="badge b-cyan">一致性</span> 支持 FENCE.I 与 SMC 精准失效'
   },

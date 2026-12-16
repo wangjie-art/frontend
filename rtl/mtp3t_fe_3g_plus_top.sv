@@ -84,6 +84,11 @@ module mtp3t_fe_3g_plus_top
   output logic [BLK_INST_IDX_W-1:0]               tc_uop_cnt_m1_o,
   output logic [TC_BANK_UOPS-1:0][TC_UOP_W-1:0]   tc_uops_a_o,
   output logic [TC_BANK_UOPS-1:0][TC_UOP_W-1:0]   tc_uops_b_o,
+  output logic                                    tc_spe_valid_o,
+  output logic [31:0]                             tc_spe_slt_rd_mask_o,
+  output logic [31:0]                             tc_spe_load_rd_mask_o,
+  output logic                                    tc_spe_call_valid_o,
+  output logic                                    tc_spe_ret_valid_o,
 
   // ---------------------------------------------------------------------------
   // 32 KiB Single-Bank L1I & Mode C Shadow Prefetcher Arbitration Port
@@ -150,6 +155,7 @@ module mtp3t_fe_3g_plus_top
   input  logic [BLK_INST_IDX_W-1:0]               tc_fill_uop_cnt_m1_i,
   input  logic [TC_BANK_UOPS-1:0][TC_UOP_W-1:0]   tc_fill_uops_a_i,
   input  logic [TC_BANK_UOPS-1:0][TC_UOP_W-1:0]   tc_fill_uops_b_i,
+  input  logic [65:0]                             tc_fill_spe_summary_i,
   output logic                                    tc_fill_squashed_o,
 
   // ---------------------------------------------------------------------------
@@ -469,9 +475,14 @@ module mtp3t_fe_3g_plus_top
     .tc_miss_o           (tc_miss_o),
     .tc_bank_b_active_o  (tc_bank_b_active_o),
     .tc_uop_cnt_m1_o     (tc_uop_cnt_m1_o),
-    .tc_uops_a_o         (tc_uops_a_o),
-    .tc_uops_b_o         (tc_uops_b_o),
-    .pf_req_valid_i      (eff_pf_req_valid),
+    .tc_uops_a_o           (tc_uops_a_o),
+    .tc_uops_b_o           (tc_uops_b_o),
+    .tc_spe_valid_o        (tc_spe_valid_o),
+    .tc_spe_slt_rd_mask_o  (tc_spe_slt_rd_mask_o),
+    .tc_spe_load_rd_mask_o (tc_spe_load_rd_mask_o),
+    .tc_spe_call_valid_o   (tc_spe_call_valid_o),
+    .tc_spe_ret_valid_o    (tc_spe_ret_valid_o),
+    .pf_req_valid_i        (eff_pf_req_valid),
     .pf_req_pc_w_i       (eff_pf_req_pc_w),
     .pf_req_grant_o      (pf_req_grant_o),
     .l1i_req_valid_o     (l1i_req_valid_o),
@@ -486,6 +497,7 @@ module mtp3t_fe_3g_plus_top
     .fill_uop_cnt_m1_i   (tc_fill_uop_cnt_m1_i),
     .fill_uops_a_i       (tc_fill_uops_a_i),
     .fill_uops_b_i       (tc_fill_uops_b_i),
+    .fill_spe_summary_i  (tc_fill_spe_summary_i),
     .fill_squashed_o     (tc_fill_squashed_o),
     .cnt_tc_hit_o        (cnt_tc_hit_o),
     .cnt_tc_miss_o       (cnt_tc_miss_o),

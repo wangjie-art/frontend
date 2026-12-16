@@ -151,6 +151,12 @@ module mtp3t_frontend_full_top
   logic [BLK_INST_IDX_W-1:0]     tc_uop_cnt_m1;
   logic [15:0][31:0]             tc_uops_a;
   logic [15:0][31:0]             tc_uops_b;
+  logic                          tc_spe_valid;
+  logic [31:0]                   tc_spe_slt_rd_mask;
+  logic [31:0]                   tc_spe_load_rd_mask;
+  logic                          tc_spe_call_valid;
+  logic                          tc_spe_ret_valid;
+  logic [65:0]                   tc_fill_spe_summary;
   logic                          pf_req_grant;
   logic                          l1i_req_valid;
   logic                          l1i_req_is_pf;
@@ -302,6 +308,11 @@ module mtp3t_frontend_full_top
     .tc_uop_cnt_m1_o        (tc_uop_cnt_m1),
     .tc_uops_a_o            (tc_uops_a),
     .tc_uops_b_o            (tc_uops_b),
+    .tc_spe_valid_o         (tc_spe_valid),
+    .tc_spe_slt_rd_mask_o   (tc_spe_slt_rd_mask),
+    .tc_spe_load_rd_mask_o  (tc_spe_load_rd_mask),
+    .tc_spe_call_valid_o    (tc_spe_call_valid),
+    .tc_spe_ret_valid_o     (tc_spe_ret_valid),
     .csr_shadow_pf_en_i     (csr_shadow_pf_en_i),
     .csr_force_itlb_pf_i    (csr_force_itlb_pf_i),
     .pf_req_valid_i         (1'b0), // Mode C internal shadow walker drives idle L1I port
@@ -353,6 +364,7 @@ module mtp3t_frontend_full_top
     .tc_fill_uop_cnt_m1_i   (tc_fill_uop_cnt_m1),
     .tc_fill_uops_a_i       (tc_fill_uops_a),
     .tc_fill_uops_b_i       (tc_fill_uops_b),
+    .tc_fill_spe_summary_i  (tc_fill_spe_summary),
     .tc_fill_squashed_o     (tc_fill_squashed),
     .cnt_asb_armed_hit_o    (cnt_asb_armed_hit),
     .cnt_asb_fallback_o     (cnt_asb_fallback),
@@ -418,15 +430,15 @@ module mtp3t_frontend_full_top
     .s1_ckpt_i               (s1_ckpt),
     .s1_asb_hit_i            (s1_asb_hit),
     .s1_asb_payload_i        (s1_asb_payload),
-    .spe_valid_i             (spe_valid),
+    .spe_valid_i             (spe_valid || tc_spe_valid),
     .spe_slot_rs1_i          (spe_slot_rs1),
     .spe_slot_rs2_i          (spe_slot_rs2),
     .spe_slot_rs2_zero_i     (spe_slot_rs2_zero),
-    .spe_slt_rd_mask_i       (spe_slt_rd_mask),
-    .spe_load_rd_mask_i      (spe_load_rd_mask),
-    .spe_call_valid_i        (spe_call_valid),
-    .spe_ret_valid_i         (spe_ret_valid),
-    .spe_call_ret_pc_w_i     (l1i_resp_pc_w + 62'd1),
+    .spe_slt_rd_mask_i       ((spe_valid ? spe_slt_rd_mask  : 32'd0) | (tc_spe_valid ? tc_spe_slt_rd_mask  : 32'd0)),
+    .spe_load_rd_mask_i      ((spe_valid ? spe_load_rd_mask : 32'd0) | (tc_spe_valid ? tc_spe_load_rd_mask : 32'd0)),
+    .spe_call_valid_i        ((spe_valid && spe_call_valid) || (tc_spe_valid && tc_spe_call_valid)),
+    .spe_ret_valid_i         ((spe_valid && spe_ret_valid)  || (tc_spe_valid && tc_spe_ret_valid)),
+    .spe_call_ret_pc_w_i     (tc_spe_valid ? (tc_f2_pc_w_q + 62'(tc_uop_cnt_m1) + 62'd1) : (l1i_resp_pc_w + 62'd1)),
     .be_redirect_i           (be_redirect_i),
     .be_redir_ras_tos_i      (redir_ras_tos),
     .predec_redirect_i       (predec_redirect),
@@ -574,6 +586,7 @@ module mtp3t_frontend_full_top
     .tc_fill_uop_cnt_m1_o  (tc_fill_uop_cnt_m1),
     .tc_fill_uops_a_o      (tc_fill_uops_a),
     .tc_fill_uops_b_o      (tc_fill_uops_b),
+    .tc_fill_spe_summary_o (tc_fill_spe_summary),
     .disp_valid_o          (disp_valid_o),
     .disp_ready_i          (disp_ready_i),
     .disp_uop_o            (disp_uop_o),
