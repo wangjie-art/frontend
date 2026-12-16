@@ -767,6 +767,128 @@ s2_redirect_o  = s2_valid_q &amp;&amp; s2_hit_o &amp;&amp; (s2_calc_next_w != s2
       <li><strong>在途 TFB Epoch 校验与抗污染过滤</strong>：TFB 开始组装一条新 Trace 时经 <code>fill_start_i</code> 锁存 <code>tfb_start_epoch_q &lt;= flush_epoch_q</code>；提交时要求 <code>(tfb_start_epoch_q == flush_epoch_q) &amp;&amp; !fence_i_i</code>，否则拉高 <code>fill_squashed_o</code> 丢弃并累加 <code>cnt_tfb_squash_o</code>，彻底杜绝跨 <code>FENCE.I</code> 的陈旧指令回填污染。此外，仅当 Trace 含 <code>≥ 2</code> 条 uop 或至少 1 个条件分支（<code>(fill_uop_cnt_m1_i != 0) || (fill_br_mask_i != 0)</code>）时才允许写入，防止单条直通指令冲刷热 Trace。</li>
       <li><strong>零阻塞 1W 写回与 3-bit Tree-PLRU</strong>：TFB 写入走 Tag 与 Bank A/B 的独立 1W 写口（配合 <code>FWD_ON_COLL=1</code> 旁路），不阻塞并发查表；替换优先选择无效 Way，满员时按 3-bit Tree-PLRU 选出 Victim Way。硬件内建 <code>cnt_tc_hit_o</code>、<code>cnt_tc_miss_o</code>、<code>cnt_fence_i_flush_o</code>、<code>cnt_tfb_commit_o</code> 与 <code>cnt_tfb_squash_o</code> 5 路 32-bit 遥测计数器。</li>
     </ul>
+
+    <h3>6.4 Trace Fill Buffer（TFB）组装状态机</h3>
+    <p>当 F1 判定 TC 缺失并走 32 KiB 单 Bank L1I + 纯 RVI 译码路径时，译码后端的 <strong>Trace Fill Buffer（TFB）</strong> 沿实际执行流按 <code>32I / 6C / 3-Taken</code> 宏块边界收集预译码 uop，完成收集后通过 1R1W 独立写口单拍回填至 <code>tc_512_rvi</code>：</p>
+    <div class="svg-wrap">
+      <svg viewBox="0 0 860 190" width="100%" xmlns="http://www.w3.org/2000/svg">
+        <defs>
+          <marker id="arr-tfb" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="7" markerHeight="7" orient="auto">
+            <path d="M 0 1 L 8 5 L 0 9 z" fill="#334155"/>
+          </marker>
+          <marker id="arr-tfb-r" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="7" markerHeight="7" orient="auto">
+            <path d="M 0 1 L 8 5 L 0 9 z" fill="#dc2626"/>
+          </marker>
+          <marker id="arr-tfb-g" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="7" markerHeight="7" orient="auto">
+            <path d="M 0 1 L 8 5 L 0 9 z" fill="#16a34a"/>
+          </marker>
+        </defs>
+        <rect x="20" y="55" width="165" height="82" rx="12" fill="#f1f5f9" stroke="#64748b" stroke-width="1.8"/>
+        <text x="102" y="83" text-anchor="middle" font-size="13" font-weight="700" fill="#0f172a">TFB_IDLE</text>
+        <text x="102" y="103" text-anchor="middle" font-size="11" fill="#475569">等待 TC 缺失块进入译码</text>
+        <text x="102" y="121" text-anchor="middle" font-size="10.5" fill="#64748b">fill_start_i 触发入栈</text>
+
+        <rect x="245" y="45" width="235" height="102" rx="12" fill="#eff6ff" stroke="#2563eb" stroke-width="2"/>
+        <text x="362" y="72" text-anchor="middle" font-size="13" font-weight="700" fill="#1e3a8a">TFB_COLLECT（拼装态）</text>
+        <text x="362" y="92" text-anchor="middle" font-size="11" fill="#1e40af">锁存 tfb_start_epoch = cur_epoch</text>
+        <text x="362" y="110" text-anchor="middle" font-size="10.8" fill="#334155">逐拍收集纯 RVI uop → Bank A/B 缓冲</text>
+        <text x="362" y="128" text-anchor="middle" font-size="10.5" fill="#475569">封口条件: 32 uop / 6 CondBr / 3 Taken / 间接跳</text>
+
+        <rect x="545" y="45" width="290" height="102" rx="12" fill="#f0fdf4" stroke="#16a34a" stroke-width="2"/>
+        <text x="690" y="72" text-anchor="middle" font-size="13" font-weight="700" fill="#14532d">TFB_COMMIT（1W 校验写回）</text>
+        <text x="690" y="92" text-anchor="middle" font-size="11" fill="#166534">1. epoch 匹配且 !fence_i_i</text>
+        <text x="690" y="110" text-anchor="middle" font-size="11" fill="#166534">2. 抗污染: cnt_m1 != 0 或 br_mask != 0</text>
+        <text x="690" y="128" text-anchor="middle" font-size="10.8" fill="#ea580c">Invalid 优先 &gt; Tree-PLRU 单拍写 Tag+Bank A(/B)</text>
+
+        <line x1="185" y1="96" x2="242" y2="96" stroke="#334155" stroke-width="1.6" marker-end="url(#arr-tfb)"/>
+        <text x="213" y="88" text-anchor="middle" font-size="10.5" fill="#334155">fill_start</text>
+
+        <line x1="480" y1="96" x2="542" y2="96" stroke="#16a34a" stroke-width="1.7" marker-end="url(#arr-tfb-g)"/>
+        <text x="511" y="88" text-anchor="middle" font-size="10.5" fill="#16a34a">封口完成</text>
+
+        <path d="M 690 147 L 690 174 L 102 174 L 102 140" fill="none" stroke="#16a34a" stroke-width="1.5" marker-end="url(#arr-tfb-g)"/>
+        <text x="396" y="168" text-anchor="middle" font-size="11" font-weight="600" fill="#15803d">写回完成（cnt_tfb_commit++）→ 返回 IDLE</text>
+
+        <path d="M 690 45 L 690 18 L 102 18 L 102 52" fill="none" stroke="#dc2626" stroke-width="1.5" stroke-dasharray="4 3" marker-end="url(#arr-tfb-r)"/>
+        <text x="396" y="13" text-anchor="middle" font-size="10.8" font-weight="600" fill="#dc2626">FENCE.I 导致 epoch 失配或后端冲刷 → fill_squashed_o=1 丢弃（cnt_tfb_squash++）</text>
+      </svg>
+      <div class="svg-caption">图 4：Trace Fill Buffer（TFB）纯 RVI 宏块收集、Epoch 校验与抗污染写回状态机</div>
+    </div>
+
+    <h3>6.5 TC-512 端口仲裁与 <code>FENCE.I</code> 逐拍时序波形</h3>
+    <div class="svg-wrap">
+      <svg viewBox="0 0 860 255" width="100%" xmlns="http://www.w3.org/2000/svg">
+        <rect x="165" y="15" width="680" height="225" fill="#ffffff" stroke="#cbd5e1"/>
+        <line x1="278" y1="15" x2="278" y2="240" stroke="#e2e8f0" stroke-dasharray="3 3"/>
+        <line x1="391" y1="15" x2="391" y2="240" stroke="#e2e8f0" stroke-dasharray="3 3"/>
+        <line x1="504" y1="15" x2="504" y2="240" stroke="#e2e8f0" stroke-dasharray="3 3"/>
+        <line x1="617" y1="15" x2="617" y2="240" stroke="#e2e8f0" stroke-dasharray="3 3"/>
+        <line x1="730" y1="15" x2="730" y2="240" stroke="#e2e8f0" stroke-dasharray="3 3"/>
+
+        <text x="221" y="32" text-anchor="middle" font-size="11.5" font-weight="700" fill="#334155">T0</text>
+        <text x="334" y="32" text-anchor="middle" font-size="11.5" font-weight="700" fill="#334155">T1</text>
+        <text x="447" y="32" text-anchor="middle" font-size="11.5" font-weight="700" fill="#334155">T2</text>
+        <text x="560" y="32" text-anchor="middle" font-size="11.5" font-weight="700" fill="#334155">T3</text>
+        <text x="673" y="32" text-anchor="middle" font-size="11.5" font-weight="700" fill="#dc2626">T4 (FENCE.I)</text>
+        <text x="786" y="32" text-anchor="middle" font-size="11.5" font-weight="700" fill="#334155">T5</text>
+
+        <text x="155" y="62" text-anchor="end" font-size="11" font-family="monospace" fill="#0f172a">req_pc_w (F0)</text>
+        <text x="155" y="96" text-anchor="end" font-size="11" font-family="monospace" fill="#0f172a">F1 Tag/Arb</text>
+        <text x="155" y="130" text-anchor="end" font-size="11" font-family="monospace" fill="#16a34a">l1i_cancel / pf</text>
+        <text x="155" y="164" text-anchor="end" font-size="11" font-family="monospace" fill="#2563eb">F2 TC Resp</text>
+        <text x="155" y="198" text-anchor="end" font-size="11" font-family="monospace" fill="#dc2626">fence_i / epoch</text>
+        <text x="155" y="230" text-anchor="end" font-size="11" font-family="monospace" fill="#ea580c">TFB fill_commit</text>
+
+        <rect x="170" y="45" width="104" height="24" rx="4" fill="#eff6ff" stroke="#3b82f6"/>
+        <text x="222" y="61" text-anchor="middle" font-size="10.5" fill="#1e3a8a">Blk A (≤16uop)</text>
+        <rect x="283" y="45" width="104" height="24" rx="4" fill="#fff7ed" stroke="#ea580c"/>
+        <text x="335" y="61" text-anchor="middle" font-size="10.5" fill="#9a3412">Blk B (TC Miss)</text>
+        <rect x="396" y="45" width="104" height="24" rx="4" fill="#eff6ff" stroke="#3b82f6"/>
+        <text x="448" y="61" text-anchor="middle" font-size="10.5" fill="#1e3a8a">Blk C (24uop)</text>
+        <rect x="509" y="45" width="104" height="24" rx="4" fill="#f1f5f9" stroke="#94a3b8"/>
+        <text x="561" y="61" text-anchor="middle" font-size="10.5" fill="#475569">Idle</text>
+        <rect x="622" y="45" width="104" height="24" rx="4" fill="#fee2e2" stroke="#dc2626"/>
+        <text x="674" y="61" text-anchor="middle" font-size="10.5" fill="#991b1b">Suppressed</text>
+        <rect x="735" y="45" width="104" height="24" rx="4" fill="#eff6ff" stroke="#3b82f6"/>
+        <text x="787" y="61" text-anchor="middle" font-size="10.5" fill="#1e3a8a">Blk A (Cold)</text>
+
+        <rect x="283" y="79" width="104" height="24" rx="4" fill="#dcfce7" stroke="#16a34a"/>
+        <text x="335" y="95" text-anchor="middle" font-size="10.5" font-weight="700" fill="#14532d">A Hit (BankB=0)</text>
+        <rect x="396" y="79" width="104" height="24" rx="4" fill="#fee2e2" stroke="#dc2626"/>
+        <text x="448" y="95" text-anchor="middle" font-size="10.5" font-weight="700" fill="#991b1b">B Miss → L1I</text>
+        <rect x="509" y="79" width="104" height="24" rx="4" fill="#dcfce7" stroke="#16a34a"/>
+        <text x="561" y="95" text-anchor="middle" font-size="10.5" font-weight="700" fill="#14532d">C Hit (BankB=1)</text>
+        <rect x="622" y="79" width="104" height="24" rx="4" fill="#fee2e2" stroke="#dc2626"/>
+        <text x="674" y="95" text-anchor="middle" font-size="10.5" fill="#991b1b">Flush F1/F2</text>
+
+        <rect x="283" y="113" width="104" height="24" rx="4" fill="#dcfce7" stroke="#16a34a"/>
+        <text x="335" y="129" text-anchor="middle" font-size="10" fill="#14532d">cancel=1 / PF=1</text>
+        <rect x="396" y="113" width="104" height="24" rx="4" fill="#ffedd5" stroke="#ea580c"/>
+        <text x="448" y="129" text-anchor="middle" font-size="10" fill="#9a3412">Demand / PF=0</text>
+        <rect x="509" y="113" width="104" height="24" rx="4" fill="#dcfce7" stroke="#16a34a"/>
+        <text x="561" y="129" text-anchor="middle" font-size="10" fill="#14532d">cancel=1 / PF=1</text>
+
+        <rect x="396" y="147" width="104" height="24" rx="4" fill="#dbeafe" stroke="#2563eb"/>
+        <text x="448" y="163" text-anchor="middle" font-size="10" font-weight="700" fill="#1e3a8a">A uops(BankA)</text>
+        <rect x="509" y="147" width="104" height="24" rx="4" fill="#f1f5f9" stroke="#94a3b8"/>
+        <text x="561" y="163" text-anchor="middle" font-size="10" fill="#475569">B tc_miss=1</text>
+        <rect x="622" y="147" width="104" height="24" rx="4" fill="#fee2e2" stroke="#dc2626"/>
+        <text x="674" y="163" text-anchor="middle" font-size="10" fill="#991b1b">Squashed(FENCE)</text>
+
+        <rect x="170" y="181" width="443" height="22" rx="4" fill="#f8fafc" stroke="#cbd5e1"/>
+        <text x="391" y="196" text-anchor="middle" font-size="10.5" fill="#475569">fence_i=0 • flush_epoch_q = 4'd0</text>
+        <rect x="622" y="181" width="104" height="22" rx="4" fill="#dc2626"/>
+        <text x="674" y="196" text-anchor="middle" font-size="10.5" font-weight="700" fill="#ffffff">fence_i=1 → 0→1</text>
+        <rect x="735" y="181" width="104" height="22" rx="4" fill="#fef2f2" stroke="#dc2626"/>
+        <text x="787" y="196" text-anchor="middle" font-size="10.5" fill="#991b1b">epoch = 4'd1</text>
+
+        <rect x="396" y="213" width="104" height="22" rx="4" fill="#fff7ed" stroke="#ea580c"/>
+        <text x="448" y="228" text-anchor="middle" font-size="10" fill="#9a3412">fill_start (ep=0)</text>
+        <rect x="735" y="213" width="104" height="22" rx="4" fill="#fee2e2" stroke="#dc2626"/>
+        <text x="787" y="228" text-anchor="middle" font-size="10" font-weight="700" fill="#991b1b">commit→SQUASH!</text>
+      </svg>
+      <div class="svg-caption">图 5：<code>tc_512_rvi.sv</code> 连续 6 拍波形：TC 命中让口预取（T1/T3）、TC 缺失抢占 L1I（T2）与 <code>FENCE.I</code> 拦杀旧 TFB（T4→T5）</div>
+    </div>
   </section>
 
   <!-- Section 7 -->
@@ -838,6 +960,50 @@ s2_redirect_o  = s2_valid_q &amp;&amp; s2_hit_o &amp;&amp; (s2_calc_next_w != s2
           <td>1RW / 1R1W</td>
           <td class="num">42.22</td>
           <td>TC 缺失兜底（13c）</td>
+        </tr>
+      </tbody>
+    </table>
+
+    <h3>7.2 3.0 GHz（333 ps）静态时序闭环审计与 RTL 收敛改造清单</h3>
+    <p>按商用 N5/N4P 工艺 <strong>3.0 GHz = 333 ps</strong> 周期、扣除 ~60 ps 时钟偏斜/抖动与 FF <code>t_CQ + t_SU</code>，单拍有效逻辑与 SRAM 窗口为 <strong>~270 ps</strong>（N3P 约 ~290 ps）。对当前仓库行为级 RTL 的逐路径静态审计如下：</p>
+    <table>
+      <thead>
+        <tr>
+          <th>关键路径</th>
+          <th>当前 RTL 组成</th>
+          <th class="num">N5/N4P 估算</th>
+          <th>3.0 GHz 结论</th>
+          <th>Sign-Off 收敛改造方案</th>
+        </tr>
+      </thead>
+      <tbody>
+        <tr style="background:#fef2f2;">
+          <td><strong>① S1→S0 零气泡闭环</strong></td>
+          <td>1R1W SRAM <code>t_CKQ</code>(150) + <code>FWD_ON_COLL</code>(20) + 9b Tag/Mux(55) + <code>s1_next_pc</code>(45) + 折叠 Hash(35) + SRAM <code>t_SU</code>(45)</td>
+          <td class="num"><strong>~350 ps</strong></td>
+          <td><strong>纯 SRAM 闭环做不到（-80 ps）</strong>；当前顶层插了 <code>s0_pc_w_q</code> 寄存器，实际引入 1 拍气泡</td>
+          <td><code>uFTB-512</code> 与 <code>S1 Mini-TAGE</code>（仅 3.5 KiB）换用 <strong>Latch/RF Macro</strong>（<code>t_CKQ ≈ 85 ps</code>）、关闭 S1 <code>FWD_ON_COLL</code>（-20 ps），并由 <code>s0_pc_w_d</code> 直驱 RF 读口 → <strong>~255 ps（+15 ps 裕量，真 0 气泡）</strong></td>
+        </tr>
+        <tr style="background:#fff7ed;">
+          <td><strong>② TC-512 F1→F2</strong></td>
+          <td>4-way Tag SRAM <code>t_CKQ</code>(135) + 24b Tag/6b Dir 比对(55) + 4:1 Way 编码(30) + 64 KiB 布线(35) + Data Bank <code>t_SU</code>(50)</td>
+          <td class="num"><strong>~305 ps</strong></td>
+          <td><strong>偏紧/违例（-35 ps）</strong></td>
+          <td>在 F1 Tag 比较后对 <code>hit_way[1:0]</code> 与 <code>need_bank_b</code> <strong>打 1 拍寄存器</strong>再驱动 32 KiB Bank A/B 读口（TC 拆为 F0/F1/F2 三拍），单拍降至 <strong>~215 ps（+55 ps 裕量）</strong>；仅使 TC 误预测由 12c→13c，稳态吞吐零损失</td>
+        </tr>
+        <tr>
+          <td><strong>③ S2 MainFTB-8K</strong></td>
+          <td>S1 读 2048×4w SRAM → 打拍 → S2 4 路比较 + 方向保留 + <code>s2_redirect</code></td>
+          <td class="num">~225 ps</td>
+          <td><strong>可闭环（+45 ps）</strong></td>
+          <td>保持 2 拍切分即可</td>
+        </tr>
+        <tr>
+          <td><strong>④ 提前 S3 + ASB</strong></td>
+          <td>ASB FF 输出(35) + 40-Bank Tag 匹配 + 优先编码(95) + SPE 7 输入 Wallace/CSA 加法树(115)</td>
+          <td class="num">~245 ps</td>
+          <td><strong>可闭环（+25 ps）</strong></td>
+          <td>ASB 剥离了 S3 160 ps SRAM 读延迟，40-Bank 加法树才能在 3.0 GHz 单拍收敛；回退走 2 拍同样轻松闭环</td>
         </tr>
       </tbody>
     </table>
