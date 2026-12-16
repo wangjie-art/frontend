@@ -10,10 +10,11 @@
 module uftb_512_rvi
   import mtp3t_rvi_pkg::*;
 #(
-  parameter int unsigned UFTB_SETS  = 256,
-  parameter int unsigned UFTB_WAYS  = 2,
-  parameter int unsigned UFTB_SET_W = $clog2(UFTB_SETS), // 8 bits
-  parameter int unsigned UFTB_TAG_W = 18
+  parameter int unsigned UFTB_SETS      = 256,
+  parameter int unsigned UFTB_WAYS      = 2,
+  parameter int unsigned UFTB_SET_W     = $clog2(UFTB_SETS), // 8 bits
+  parameter int unsigned UFTB_TAG_W     = 18,
+  parameter bit          S1_FWD_ON_COLL = 1'b1               // Set 0 for 3.0GHz RF sign-off
 ) (
   input  logic                       clk,
   input  logic                       rst_n,
@@ -89,7 +90,7 @@ module uftb_512_rvi
     upd_entry.taken_tgt_w = upd_taken_tgt_w_i;
   end
 
-  // 2-Way 1R1W SRAM Array
+  // 2-Way 1R1W SRAM / High-Speed RF Array
   logic [UFTB_ENTRY_W-1:0] s1_rdata [0:UFTB_WAYS-1];
   uftb_entry_t             s1_way   [0:UFTB_WAYS-1];
 
@@ -99,7 +100,7 @@ module uftb_512_rvi
       semantage_sram_1r1w #(
         .DEPTH       (UFTB_SETS),
         .DATA_WIDTH  (UFTB_ENTRY_W),
-        .FWD_ON_COLL (1'b1)
+        .FWD_ON_COLL (S1_FWD_ON_COLL)
       ) u_uftb_sram (
         .clk     (clk),
         .rst_n   (rst_n),

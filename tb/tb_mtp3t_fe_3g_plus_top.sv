@@ -5,9 +5,11 @@
 //               MainFTB-8K + 2-Entry ASB + 512-Entry 64KiB Trace Cache)
 // Scenarios   :
 //   [1] Train 2-block RVI loop (B0 <-> B1) in uFTB-512, MainFTB-8K & TC-512
-//   [2] Verify steady-state ASB_ST_ARMED hits (1c S3 ahead-read payload match)
-//   [3] Verify TC-512 hit cancels L1I demand fetch & grants port to Shadow PF
-//   [4] Verify S3 redirect forces strict 2-block ASB fallback (BLK1 -> BLK2)
+//       with multi-slot mask (slot_mask=6'b00_0111, dom_mask=6'b00_0100)
+//   [2] Verify TRUE ZERO-BUBBLE S1->S0 direct drive (B0 -> B1 -> B0 on
+//       consecutive cycles) & multi-slot GHR shift (3'b001 into s1_ckpt.ghr_post)
+//   [3] Verify steady-state ASB_ST_ARMED hits & TC-512 L1I cancel / PF grant
+//   [4] Verify S3 checkpoint rollback restores exact ghr_pre & forces ASB fallback
 //   [5] Verify 1-cycle FENCE.I flushes TC-512 cleanly
 // Standard    : SystemVerilog-2012/2017
 // =============================================================================
@@ -47,6 +49,7 @@ module tb_mtp3t_fe_3g_plus_top;
   logic [BLK_MAX_SLOTS-1:0]              s1_pred_dir;
   logic                                  s1_mtage_hit;
   mtage_meta_t                           s1_mtage_meta;
+  fe_ckpt_t                              s1_ckpt;
   logic                                  s1_asb_hit;
   logic                                  s1_asb_fallback;
   logic [ASB_PAYLOAD_W-1:0]              s1_asb_payload;
@@ -96,8 +99,11 @@ module tb_mtp3t_fe_3g_plus_top;
   logic [31:0]                           cnt_s2_redir;
   logic [31:0]                           cnt_tc_hit;
   logic [31:0]                           cnt_tc_miss;
+  logic [31:0]                           cnt_s1_zero_bub;
+  logic [31:0]                           cnt_bpu_bubble;
 
-  int unsigned err_cnt = 0;
+  fe_ckpt_t                              saved_ckpt;
+  int unsigned                           err_cnt = 0;
 
   // Deterministic 1-cycle S3 SRAM behavioral model
   always_ff @(posedge clk or negedge rst_n) begin
@@ -106,7 +112,8 @@ module tb_mtp3t_fe_3g_plus_top;
   end
 
   mtp3t_fe_3g_plus_top #(
-    .RESET_PC_W (B0_PC_W)
+    .RESET_PC_W     (B0_PC_W),
+    .S1_FWD_ON_COLL (1'b0)
   ) dut (
     .clk                    (clk),
     .rst_n                  (rst_n),
@@ -131,6 +138,7 @@ module tb_mtp3t_fe_3g_plus_top;
     .s1_pred_dir_o          (s1_pred_dir),
     .s1_mtage_hit_o         (s1_mtage_hit),
     .s1_mtage_meta_o        (s1_mtage_meta),
+    .s1_ckpt_o              (s1_ckpt),
     .s1_asb_hit_o           (s1_asb_hit),
     .s1_asb_fallback_o      (s1_asb_fallback),
     .s1_asb_payload_o       (s1_asb_payload),
@@ -173,7 +181,9 @@ module tb_mtp3t_fe_3g_plus_top;
     .cnt_asb_fallback_o     (cnt_asb_fallback),
     .cnt_s2_redir_o         (cnt_s2_redir),
     .cnt_tc_hit_o           (cnt_tc_hit),
-    .cnt_tc_miss_o          (cnt_tc_miss)
+    .cnt_tc_miss_o          (cnt_tc_miss),
+    .cnt_s1_zero_bub_o      (cnt_s1_zero_bub),
+    .cnt_bpu_bubble_o       (cnt_bpu_bubble)
   );
 
   initial clk = 1'b0;
@@ -234,11 +244,13 @@ module tb_mtp3t_fe_3g_plus_top;
 
     // -------------------------------------------------------------------------
     // [1] Pre-train 2-block RVI loop (B0 -> B1 -> B0) in FTB & TC-512
+    //     B0 has 3 valid slots (0=NT, 1=NT, 2=T -> shifts 3'b001 into GHR)
+    //     B1 has 1 valid slot  (0=T              -> shifts 1'b1   into GHR)
     // -------------------------------------------------------------------------
     ftb_upd_valid       = 1'b1;
     ftb_upd_pc_w        = B0_PC_W;
-    ftb_upd_slot_mask   = 6'b000001;
-    ftb_upd_dom_mask    = 6'b000001;
+    ftb_upd_slot_mask   = 6'b00_0111;
+    ftb_upd_dom_mask    = 6'b00_0100;
     ftb_upd_taken_tgt_w = B1_PC_W;
     ftb_upd_len_m1      = 5'd11; // 12 RVI insns
     tc_fill_start       = 1'b1;
@@ -246,44 +258,72 @@ module tb_mtp3t_fe_3g_plus_top;
     tc_fill_start       = 1'b0;
 
     ftb_upd_pc_w        = B1_PC_W;
+    ftb_upd_slot_mask   = 6'b00_0001;
+    ftb_upd_dom_mask    = 6'b00_0001;
     ftb_upd_taken_tgt_w = B0_PC_W;
     tc_fill_commit      = 1'b1;
     tc_fill_pc_w        = B0_PC_W;
-    tc_fill_br_dir      = 6'b000001;
-    tc_fill_br_mask     = 6'b000001;
+    tc_fill_br_dir      = 6'b00_0100;
+    tc_fill_br_mask     = 6'b00_0111;
     tc_fill_uop_cnt_m1  = 5'd11;
     tc_fill_uops_a[0]   = 32'h0000_0013; // RVI NOP / ADDI
     tick();
     ftb_upd_valid       = 1'b0;
 
     tc_fill_pc_w        = B1_PC_W;
+    tc_fill_br_dir      = 6'b00_0001;
+    tc_fill_br_mask     = 6'b00_0001;
     tc_fill_uops_a[0]   = 32'h0000_0033; // RVI ADD
     tick();
     tc_fill_commit      = 1'b0;
 
     // -------------------------------------------------------------------------
-    // [2] Enable Fetch: Run 6 cycles -> ASB warms up (2 fallback -> ARMED) & TC hits!
+    // [2] Verify True Zero-Bubble S1->S0 Loop (B0 -> B1 -> B0) & 6-Slot GHR
     // -------------------------------------------------------------------------
     fetch_en = 1'b1;
-    repeat (6) tick();
+    tick(); // Cycle 1: B0 enters S1
+    check(s1_valid && (s1_pc_w == B0_PC_W),
+          "T1: Cycle 1 launches B0 into S1");
+    check(s1_ckpt.ghr_pre == 28'd0 && s1_ckpt.ghr_post[2:0] == 3'b001,
+          "T1: Multi-slot GHR shift (mask=6'b000111, dir=6'b000100 -> 3'b001)");
+    saved_ckpt = s1_ckpt;
 
-    check(asb_state == ASB_ST_ARMED, "T2: Pipeline smoothly re-armed into ASB_ST_ARMED");
-    check(cnt_asb_armed_hit >= 32'd2, "T2: Steady-state ASB armed hits accumulating");
+    tick(); // Cycle 2: B1 enters S1 back-to-back (0-bubble!)
+    check(s1_valid && (s1_pc_w == B1_PC_W),
+          "T2: True zero-bubble S1->S0 launches B1 on consecutive cycle");
+    check(s1_ckpt.ghr_pre[2:0] == 3'b001 && s1_ckpt.ghr_post[3:0] == 4'b0011,
+          "T2: B1 receives exact B0 post-GHR (3'b001) and shifts to 4'b0011");
+
+    tick(); // Cycle 3: B0 enters S1 back-to-back (0-bubble!)
+    check(s1_valid && (s1_pc_w == B0_PC_W),
+          "T2: True zero-bubble S1->S0 wraps back to B0 with zero bubble");
+    check(cnt_s1_zero_bub >= 32'd2,
+          "T2: Zero-bubble counter incrementing every steady-state cycle");
+
+    // Run 4 more cycles -> ASB warms up (ARMED) & TC hits continuously
+    repeat (4) tick();
+
+    check(asb_state == ASB_ST_ARMED, "T3: Pipeline smoothly re-armed into ASB_ST_ARMED");
+    check(cnt_asb_armed_hit >= 32'd2, "T3: Steady-state ASB armed hits accumulating");
     check(cnt_tc_hit >= 32'd2, "T3: TC-512 hitting continuously on 2-block RVI loop");
     check(cnt_s2_redir == 32'd0, "T3: Zero false S2 redirects when S1 uFTB+mTAGE matches MainFTB");
 
     // -------------------------------------------------------------------------
-    // [3] Trigger S3 Override -> Immediate ASB Squash + Strict 2-Block Fallback
+    // [4] Trigger S3 Checkpoint Rollback -> Exact GHR Restore + ASB Fallback
     // -------------------------------------------------------------------------
     s3_redirect   = 1'b1;
-    s3_redir_pc_w = B0_PC_W;
-    s3_redir_ghr  = 28'h000_0055;
+    s3_redir_pc_w = saved_ckpt.pc_w;
+    s3_redir_ghr  = 28'h000_0055; // Simulated corrected GHR from S3 checkpoint
     tick();
     s3_redirect   = 1'b0;
     check(asb_state == ASB_ST_FALLBACK_BLK1, "T4: S3 override forces ASB_ST_FALLBACK_BLK1");
 
+    tick(); // Re-launch B0 with restored GHR 28'h000_0055
+    check(s1_valid && (s1_pc_w == B0_PC_W) && (s1_ckpt.ghr_pre == 28'h000_0055),
+          "T4: S3 checkpoint rollback restores bit-exact ghr_pre into S1");
+
     // -------------------------------------------------------------------------
-    // [4] Trigger 1-Cycle FENCE.I -> Invalidates TC-512
+    // [5] Trigger 1-Cycle FENCE.I -> Invalidates TC-512
     // -------------------------------------------------------------------------
     fence_i = 1'b1;
     tick();

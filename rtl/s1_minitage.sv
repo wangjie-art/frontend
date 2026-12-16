@@ -22,7 +22,8 @@
 module s1_minitage
   import mtp3t_rvi_pkg::*;
 #(
-  parameter int unsigned U_DECAY_LOG2 = 10  // Periodic u-bit reset every 1024 updates
+  parameter int unsigned U_DECAY_LOG2   = 10,  // Periodic u-bit reset every 1024 updates
+  parameter bit          S1_FWD_ON_COLL = 1'b1 // Set 0 in top-level to save ~20ps at 3.0GHz
 ) (
   input  logic                       clk,
   input  logic                       rst_n,
@@ -92,7 +93,7 @@ module s1_minitage
   end
 
   // ---------------------------------------------------------------------------
-  // 2 x 512 x 28-bit 1R1W SRAM Banks (Exact 28,672 bits = 3.500 KiB)
+  // 2 x 512 x 28-bit 1R1W SRAM / High-Speed RF Banks (Exact 28,672b = 3.500 KiB)
   // ---------------------------------------------------------------------------
   logic [MTAGE_ENTRY_W-1:0] s1_rdata_t1_raw, s1_rdata_t2_raw;
   logic                     t1_we, t2_we;
@@ -103,7 +104,7 @@ module s1_minitage
   semantage_sram_1r1w #(
     .DEPTH       (MTAGE_ENTRIES),
     .DATA_WIDTH  (MTAGE_ENTRY_W),
-    .FWD_ON_COLL (1'b1)
+    .FWD_ON_COLL (S1_FWD_ON_COLL)
   ) u_sram_t1 (
     .clk     (clk),
     .rst_n   (rst_n),
@@ -119,7 +120,7 @@ module s1_minitage
   semantage_sram_1r1w #(
     .DEPTH       (MTAGE_ENTRIES),
     .DATA_WIDTH  (MTAGE_ENTRY_W),
-    .FWD_ON_COLL (1'b1)
+    .FWD_ON_COLL (S1_FWD_ON_COLL)
   ) u_sram_t2 (
     .clk     (clk),
     .rst_n   (rst_n),

@@ -150,4 +150,40 @@ package mtp3t_rvi_pkg;
     end
   endfunction
 
+  // ---------------------------------------------------------------------------
+  // Unified Multi-Slot Macro-Block GHR Shift (Up to & Including First Taken)
+  //   Prevents S1/S2/S3 GHR divergence across 6C/32I pure-RVI macro-blocks.
+  //   Example: slot_mask=6'b00_0111, pred_dir=6'b00_0100 -> shifts 3'b001.
+  // ---------------------------------------------------------------------------
+  function automatic logic [MTAGE_GHR_T2_L-1:0] mtage_ghr_shift_block(
+    input logic [MTAGE_GHR_T2_L-1:0] ghr_in,
+    input logic [BLK_MAX_SLOTS-1:0]  slot_mask,
+    input logic [BLK_MAX_SLOTS-1:0]  pred_dir
+  );
+    logic [MTAGE_GHR_T2_L-1:0] ghr_next;
+    logic                      stopped;
+    ghr_next = ghr_in;
+    stopped  = 1'b0;
+    for (int i = 0; i < BLK_MAX_SLOTS; i++) begin
+      if (!stopped && slot_mask[i]) begin
+        ghr_next = {ghr_next[MTAGE_GHR_T2_L-2:0], pred_dir[i]};
+        if (pred_dir[i]) begin
+          stopped = 1'b1;
+        end
+      end
+    end
+    return ghr_next;
+  endfunction
+
+  // Bit-Exact Frontend GHR & Predictor Checkpoint (FTQ / S3 / BE Rollback)
+  typedef struct packed {
+    logic [RVI_WORD_PC_W-1:0]  pc_w;
+    logic [MTAGE_GHR_T2_L-1:0] ghr_pre;
+    logic [MTAGE_GHR_T2_L-1:0] ghr_post;
+    logic [BLK_MAX_SLOTS-1:0]  slot_mask;
+    logic [BLK_MAX_SLOTS-1:0]  pred_dir;
+    logic                      mtage_hit;
+    mtage_meta_t               mtage_meta;
+  } fe_ckpt_t;
+
 endpackage : mtp3t_rvi_pkg

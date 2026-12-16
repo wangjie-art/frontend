@@ -38,6 +38,7 @@ module main_ftb_8k_rvi
   output logic                       s2_redirect_o,
   output logic [RVI_WORD_PC_W-1:0]   s2_redir_pc_w_o,
   output logic [BLK_MAX_SLOTS-1:0]   s2_final_dir_o,
+  output logic [BLK_MAX_SLOTS-1:0]   s2_slot_mask_o,
 
   // Training / Allocation Port (from S3 / Commit)
   input  logic                       upd_valid_i,
@@ -158,6 +159,7 @@ module main_ftb_8k_rvi
     s2_calc_next_w = s2_any_taken ? s2_hit_entry.taken_tgt_w : s2_fallthru_w;
 
     s2_final_dir_o  = s2_hit_o ? s2_eff_dir : s2_s1_dir_q;
+    s2_slot_mask_o  = s2_hit_o ? s2_hit_entry.slot_mask : '0;
     s2_redir_pc_w_o = s2_calc_next_w;
     s2_redirect_o   = s2_valid_q && s2_hit_o && (s2_calc_next_w != s2_s1_next_pc_w_q);
   end
