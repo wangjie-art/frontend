@@ -10,16 +10,11 @@
 //   [S0 -> S3] asb_ahead_ctrl    : 2-entry ASB + strict 1R1W S3 SRAM 2-blk fallback
 //   [S1 -> F2] tc_512_rvi        : 512-entry 64 KiB Decoded Trace Cache (1c FENCE.I)
 //                                  + 32 KiB Single-Bank L1I / Shadow PF Arbiter
+//   [F2 -> S0] rvi_predec_fb     : 16-lane Pure-RVI Predecode Check + FTB Repair
+//                                  + SPE (PPU/CRCU) Semantic Provenance Feed
 //
-// Key 3.0 GHz Timing & Zero-Bubble Enhancements:
-//   1. True Zero-Bubble S1->S0 Direct Drive: s0_pc_w_d / s0_ghr_d feed S0 lookup
-//      arrays directly without an extra s0_pc_w_q register bubble.
-//   2. S1_FWD_ON_COLL = 0 default on uFTB-512 & S1 Mini-TAGE to reclaim ~20 ps
-//      on the 3.0 GHz S1->S0 critical path.
-//   3. Unified 6-slot GHR Shift (mtage_ghr_shift_block) across S1 & S2 plus
-//      bit-exact fe_ckpt_t export for FTQ / S3 / BE checkpoint rollback.
-//
-// Redirect Priority (Strict): Backend (BE) > S3 Override > S2 Override > S1 NextPC
+// Redirect Priority (Strict):
+//   Backend (BE) > Predecode (IFU) > S3 Override > S2 Override > S1 NextPC
 // Standard    : SystemVerilog-2012/2017 (Synthesizable)
 // =============================================================================
 
@@ -98,6 +93,28 @@ module mtp3t_fe_3g_plus_top
   output logic                                    l1i_fetch_cancel_o,
 
   // ---------------------------------------------------------------------------
+  // L1I Fetch Line Response -> Pure 32-bit RVI Predecode Feedback & SPE Feed
+  // ---------------------------------------------------------------------------
+  input  logic                                    l1i_resp_valid_i,
+  input  logic [RVI_WORD_PC_W-1:0]                l1i_resp_pc_w_i,
+  input  logic [15:0][31:0]                       l1i_resp_insns_i,
+  input  fe_ckpt_t                                l1i_resp_ckpt_i,
+  input  logic [RVI_WORD_PC_W-1:0]                l1i_resp_pred_next_w_i,
+
+  output logic                                    predec_redirect_o,
+  output logic                                    predec_false_hit_o,
+  output logic                                    predec_missed_jal_o,
+  output logic                                    predec_bad_target_o,
+  output logic                                    spe_valid_o,
+  output logic [BLK_MAX_SLOTS-1:0][4:0]           spe_slot_rs1_o,
+  output logic [BLK_MAX_SLOTS-1:0][4:0]           spe_slot_rs2_o,
+  output logic [BLK_MAX_SLOTS-1:0]                spe_slot_rs2_zero_o,
+  output logic [31:0]                             spe_slt_rd_mask_o,
+  output logic [31:0]                             spe_load_rd_mask_o,
+  output logic                                    spe_call_valid_o,
+  output logic                                    spe_ret_valid_o,
+
+  // ---------------------------------------------------------------------------
   // Training & Trace Fill Ports (from S3 / Decode / Commit)
   // ---------------------------------------------------------------------------
   input  logic                                    ftb_upd_valid_i,
@@ -132,14 +149,12 @@ module mtp3t_fe_3g_plus_top
   output logic [31:0]                             cnt_tc_hit_o,
   output logic [31:0]                             cnt_tc_miss_o,
   output logic [31:0]                             cnt_s1_zero_bub_o,
-  output logic [31:0]                             cnt_bpu_bubble_o
+  output logic [31:0]                             cnt_bpu_bubble_o,
+  output logic [31:0]                             cnt_predec_redir_o
 );
 
   // ---------------------------------------------------------------------------
   // S0 Fetch PC & Speculative 28-bit GHR State (True Zero-Bubble Direct Drive)
-  //   - s0_pc_w_q / s0_ghr_q hold cold-reset / redirect-target PC & GHR.
-  //   - s0_pc_w_d / s0_ghr_d drive S0 lookup arrays directly when s1_valid_q=1,
-  //     eliminating the 1-cycle register bubble on the S1->S0 loop.
   // ---------------------------------------------------------------------------
   logic [RVI_WORD_PC_W-1:0]  s0_pc_w_q, s0_pc_w_d;
   logic [MTAGE_GHR_T2_L-1:0] s0_ghr_q,  s0_ghr_d;
@@ -173,6 +188,43 @@ module mtp3t_fe_3g_plus_top
   logic [BLK_MAX_SLOTS-1:0]  mftb_s2_final_dir;
   logic [BLK_MAX_SLOTS-1:0]  mftb_s2_slot_mask;
 
+  // Predecode Feedback wires
+  logic                      predec_redirect;
+  logic [RVI_WORD_PC_W-1:0]  predec_redir_pc_w;
+  logic [MTAGE_GHR_T2_L-1:0] predec_redir_ghr;
+  logic                      predec_ftb_upd_valid;
+  logic [RVI_WORD_PC_W-1:0]  predec_ftb_upd_pc_w;
+  logic [BLK_MAX_SLOTS-1:0]  predec_ftb_upd_slot_mask;
+  logic [BLK_MAX_SLOTS-1:0]  predec_ftb_upd_dom_mask;
+  logic [RVI_WORD_PC_W-1:0]  predec_ftb_upd_taken_tgt_w;
+  logic [BLK_INST_IDX_W-1:0] predec_ftb_upd_len_m1;
+
+  // FTB Update Arbiter (External Commit/S3 Training > Predecode Auto-Repair)
+  logic                      eff_ftb_upd_valid;
+  logic [RVI_WORD_PC_W-1:0]  eff_ftb_upd_pc_w;
+  logic [BLK_MAX_SLOTS-1:0]  eff_ftb_upd_slot_mask;
+  logic [BLK_MAX_SLOTS-1:0]  eff_ftb_upd_dom_mask;
+  logic [RVI_WORD_PC_W-1:0]  eff_ftb_upd_taken_tgt_w;
+  logic [BLK_INST_IDX_W-1:0] eff_ftb_upd_len_m1;
+
+  always_comb begin
+    if (ftb_upd_valid_i) begin
+      eff_ftb_upd_valid       = 1'b1;
+      eff_ftb_upd_pc_w        = ftb_upd_pc_w_i;
+      eff_ftb_upd_slot_mask   = ftb_upd_slot_mask_i;
+      eff_ftb_upd_dom_mask    = ftb_upd_dom_mask_i;
+      eff_ftb_upd_taken_tgt_w = ftb_upd_taken_tgt_w_i;
+      eff_ftb_upd_len_m1      = ftb_upd_len_m1_i;
+    end else begin
+      eff_ftb_upd_valid       = predec_ftb_upd_valid;
+      eff_ftb_upd_pc_w        = predec_ftb_upd_pc_w;
+      eff_ftb_upd_slot_mask   = predec_ftb_upd_slot_mask;
+      eff_ftb_upd_dom_mask    = predec_ftb_upd_dom_mask;
+      eff_ftb_upd_taken_tgt_w = predec_ftb_upd_taken_tgt_w;
+      eff_ftb_upd_len_m1      = predec_ftb_upd_len_m1;
+    end
+  end
+
   // S1 Next-PC & Unified 6-Slot Speculative GHR Computation
   logic [BLK_MAX_SLOTS-1:0]  s1_eff_slot_mask;
   logic                      s1_any_taken;
@@ -188,13 +240,16 @@ module mtp3t_fe_3g_plus_top
     s1_next_ghr      = mtage_ghr_shift_block(s1_ghr_q, s1_eff_slot_mask, mtage_s1_pred_dir);
 
     s2_redir_ghr     = mtage_ghr_shift_block(s2_ghr_q, mftb_s2_slot_mask, mftb_s2_final_dir);
-    any_redir        = be_redirect_i || s3_redirect_i || mftb_s2_redirect;
+    any_redir        = be_redirect_i || predec_redirect || s3_redirect_i || mftb_s2_redirect;
     s0_valid         = fetch_en_i && !any_redir;
 
-    // Strict Next-PC / Next-GHR Arbitration: BE > S3 > S2 > S1 (Zero-Bubble) > Held S0
+    // Strict Next-PC / Next-GHR Arbitration: BE > Predecode > S3 > S2 > S1 > Held S0
     if (be_redirect_i) begin
       s0_pc_w_d = be_redir_pc_w_i;
       s0_ghr_d  = be_redir_ghr_i;
+    end else if (predec_redirect) begin
+      s0_pc_w_d = predec_redir_pc_w;
+      s0_ghr_d  = predec_redir_ghr;
     end else if (s3_redirect_i) begin
       s0_pc_w_d = s3_redir_pc_w_i;
       s0_ghr_d  = s3_redir_ghr_i;
@@ -205,7 +260,6 @@ module mtp3t_fe_3g_plus_top
       s0_pc_w_d = s1_next_pc_w;
       s0_ghr_d  = s1_next_ghr;
     end else begin
-      // Cold-reset or first cycle after redirect: launch held target PC/GHR
       s0_pc_w_d = s0_pc_w_q;
       s0_ghr_d  = s0_ghr_q;
     end
@@ -224,13 +278,12 @@ module mtp3t_fe_3g_plus_top
     end else if (any_redir) begin
       s0_pc_w_q         <= s0_pc_w_d;
       s0_ghr_q          <= s0_ghr_d;
-      s1_valid_q        <= 1'b0; // Squash in-flight S1 block on redirect
+      s1_valid_q        <= 1'b0;
       if (fetch_en_i && !fe_stall_i) begin
         cnt_bpu_bubble_o <= cnt_bpu_bubble_o + 32'd1;
       end
     end else if (!fe_stall_i && fetch_en_i) begin
-      // Latch the exact s0_pc_w_d / s0_ghr_d launched into S0 arrays this cycle
-      s0_pc_w_q         <= s0_pc_w_d + 62'd16; // Fallback seq+16 if ever needed
+      s0_pc_w_q         <= s0_pc_w_d + 62'd16;
       s0_ghr_q          <= s0_ghr_d;
       s1_valid_q        <= 1'b1;
       s1_pc_w_q         <= s0_pc_w_d;
@@ -261,12 +314,12 @@ module mtp3t_fe_3g_plus_top
     .s1_base_dir_o     (uftb_s1_base_dir),
     .s1_taken_tgt_w_o  (uftb_s1_taken_tgt_w),
     .s1_fallthru_w_o   (uftb_s1_fallthru_w),
-    .upd_valid_i       (ftb_upd_valid_i),
-    .upd_pc_w_i        (ftb_upd_pc_w_i),
-    .upd_slot_mask_i   (ftb_upd_slot_mask_i),
-    .upd_dom_mask_i    (ftb_upd_dom_mask_i),
-    .upd_taken_tgt_w_i (ftb_upd_taken_tgt_w_i),
-    .upd_len_m1_i      (ftb_upd_len_m1_i)
+    .upd_valid_i       (eff_ftb_upd_valid),
+    .upd_pc_w_i        (eff_ftb_upd_pc_w),
+    .upd_slot_mask_i   (eff_ftb_upd_slot_mask),
+    .upd_dom_mask_i    (eff_ftb_upd_dom_mask),
+    .upd_taken_tgt_w_i (eff_ftb_upd_taken_tgt_w),
+    .upd_len_m1_i      (eff_ftb_upd_len_m1)
   );
 
   // ---------------------------------------------------------------------------
@@ -314,12 +367,12 @@ module mtp3t_fe_3g_plus_top
     .s2_redir_pc_w_o      (mftb_s2_redir_pc_w),
     .s2_final_dir_o       (mftb_s2_final_dir),
     .s2_slot_mask_o       (mftb_s2_slot_mask),
-    .upd_valid_i          (ftb_upd_valid_i),
-    .upd_pc_w_i           (ftb_upd_pc_w_i),
-    .upd_slot_mask_i      (ftb_upd_slot_mask_i),
-    .upd_dom_mask_i       (ftb_upd_dom_mask_i),
-    .upd_taken_tgt_w_i    (ftb_upd_taken_tgt_w_i),
-    .upd_len_m1_i         (ftb_upd_len_m1_i)
+    .upd_valid_i          (eff_ftb_upd_valid),
+    .upd_pc_w_i           (eff_ftb_upd_pc_w),
+    .upd_slot_mask_i      (eff_ftb_upd_slot_mask),
+    .upd_dom_mask_i       (eff_ftb_upd_dom_mask),
+    .upd_taken_tgt_w_i    (eff_ftb_upd_taken_tgt_w),
+    .upd_len_m1_i         (eff_ftb_upd_len_m1)
   );
 
   // ---------------------------------------------------------------------------
@@ -335,6 +388,9 @@ module mtp3t_fe_3g_plus_top
     .be_redirect_i           (be_redirect_i),
     .be_redir_pc_w_i         (be_redir_pc_w_i),
     .be_redir_ghr_i          (be_redir_ghr_i[ASB_GHR_TAG_W-1:0]),
+    .predec_redirect_i       (predec_redirect),
+    .predec_redir_pc_w_i     (predec_redir_pc_w),
+    .predec_redir_ghr_i      (predec_redir_ghr[ASB_GHR_TAG_W-1:0]),
     .s3_redirect_i           (s3_redirect_i),
     .s3_redir_pc_w_i         (s3_redir_pc_w_i),
     .s3_redir_ghr_i          (s3_redir_ghr_i[ASB_GHR_TAG_W-1:0]),
@@ -415,6 +471,47 @@ module mtp3t_fe_3g_plus_top
     .cnt_tfb_commit_o    (unused_cnt_tfb_commit),
     .cnt_tfb_squash_o    (unused_cnt_tfb_squash)
   );
+
+  // ---------------------------------------------------------------------------
+  // [6] Pure 32-bit RVI 16-Lane Predecode Checker, FTB Repair & SPE Extractor
+  // ---------------------------------------------------------------------------
+  logic [31:0] unused_cnt_predec_fh, unused_cnt_predec_mj;
+
+  rvi_predec_fb u_rvi_predec_fb (
+    .clk                          (clk),
+    .rst_n                        (rst_n),
+    .flush_i                      (be_redirect_i),
+    .l1i_resp_valid_i             (l1i_resp_valid_i),
+    .l1i_resp_pc_w_i              (l1i_resp_pc_w_i),
+    .l1i_resp_insns_i             (l1i_resp_insns_i),
+    .l1i_resp_ckpt_i              (l1i_resp_ckpt_i),
+    .l1i_resp_pred_next_w_i       (l1i_resp_pred_next_w_i),
+    .predec_redirect_o            (predec_redirect),
+    .predec_redir_pc_w_o          (predec_redir_pc_w),
+    .predec_redir_ghr_o           (predec_redir_ghr),
+    .predec_false_hit_o           (predec_false_hit_o),
+    .predec_missed_jal_o          (predec_missed_jal_o),
+    .predec_bad_target_o          (predec_bad_target_o),
+    .predec_ftb_upd_valid_o       (predec_ftb_upd_valid),
+    .predec_ftb_upd_pc_w_o        (predec_ftb_upd_pc_w),
+    .predec_ftb_upd_slot_mask_o   (predec_ftb_upd_slot_mask),
+    .predec_ftb_upd_dom_mask_o    (predec_ftb_upd_dom_mask),
+    .predec_ftb_upd_taken_tgt_w_o (predec_ftb_upd_taken_tgt_w),
+    .predec_ftb_upd_len_m1_o      (predec_ftb_upd_len_m1),
+    .spe_valid_o                  (spe_valid_o),
+    .spe_slot_rs1_o               (spe_slot_rs1_o),
+    .spe_slot_rs2_o               (spe_slot_rs2_o),
+    .spe_slot_rs2_zero_o          (spe_slot_rs2_zero_o),
+    .spe_slt_rd_mask_o            (spe_slt_rd_mask_o),
+    .spe_load_rd_mask_o           (spe_load_rd_mask_o),
+    .spe_call_valid_o             (spe_call_valid_o),
+    .spe_ret_valid_o              (spe_ret_valid_o),
+    .cnt_predec_redir_o           (cnt_predec_redir_o),
+    .cnt_predec_false_hit_o       (unused_cnt_predec_fh),
+    .cnt_predec_missed_jal_o      (unused_cnt_predec_mj)
+  );
+
+  assign predec_redirect_o = predec_redirect;
 
   // S1 Pipeline Sideband & Bit-Exact Checkpoint Exports
   assign s1_valid_o      = s1_valid_q && !any_redir;

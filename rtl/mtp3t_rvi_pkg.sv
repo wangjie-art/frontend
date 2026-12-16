@@ -85,12 +85,13 @@ package mtp3t_rvi_pkg;
     ASB_ST_FALLBACK_BLK2 = 2'd2  // Following block B_{redir+1}: no ahead-read (2c S3, re-arms B_{redir+2})
   } asb_state_e;
 
-  // Redirect Source Priority Encoding (Backend > S3 > S2 > None)
-  typedef enum logic [1:0] {
-    REDIR_NONE = 2'd0,
-    REDIR_S2   = 2'd1, // MainFTB-8K / RAS / SemITTAGE-4K override (+1c)
-    REDIR_S3   = 2'd2, // SEMANTAGE-192 override (+1c if ASB hit, +2c if fallback)
-    REDIR_BE   = 2'd3  // Backend branch mispredict / exception flush
+  // Redirect Source Priority Encoding (Backend > Predecode > S3 > S2 > None)
+  typedef enum logic [2:0] {
+    REDIR_NONE   = 3'd0,
+    REDIR_S2     = 3'd1, // MainFTB-8K / RAS / SemITTAGE-4K override (+1c)
+    REDIR_S3     = 3'd2, // SEMANTAGE-192 override (+1c if ASB hit, +2c if fallback)
+    REDIR_PREDEC = 3'd3, // IFU Pure-RVI Predecode Check (False-Hit / Missed-JAL / Bad-Tgt)
+    REDIR_BE     = 3'd4  // Backend branch mispredict / exception flush (highest)
   } fe_redir_src_e;
 
   // ASB Shadow Entry

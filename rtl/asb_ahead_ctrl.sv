@@ -31,12 +31,16 @@ module asb_ahead_ctrl
   input  logic                       rst_n,
 
   // ---------------------------------------------------------------------------
-  // Frontend Pipeline Control & Redirect Inputs (Priority: BE > S3 > S2)
+  // Frontend Pipeline Control & Redirect Inputs (Priority: BE > Predec > S3 > S2)
   // ---------------------------------------------------------------------------
   input  logic                       fe_stall_i,        // FTQ full / L1I backpressure
   input  logic                       be_redirect_i,     // Backend mispredict / flush
   input  logic [RVI_WORD_PC_W-1:0]   be_redir_pc_w_i,
   input  logic [ASB_GHR_TAG_W-1:0]   be_redir_ghr_i,
+
+  input  logic                       predec_redirect_i     = 1'b0, // IFU Predecode check
+  input  logic [RVI_WORD_PC_W-1:0]   predec_redir_pc_w_i   = '0,
+  input  logic [ASB_GHR_TAG_W-1:0]   predec_redir_ghr_i    = '0,
 
   input  logic                       s3_redirect_i,     // S3 SEMANTAGE/SemITTAGE override
   input  logic [RVI_WORD_PC_W-1:0]   s3_redir_pc_w_i,
@@ -118,6 +122,11 @@ module asb_ahead_ctrl
       any_redir      = 1'b1;
       redir_pc_w     = be_redir_pc_w_i;
       redir_ghr_tag  = be_redir_ghr_i;
+    end else if (predec_redirect_i) begin
+      active_redir_o = REDIR_PREDEC;
+      any_redir      = 1'b1;
+      redir_pc_w     = predec_redir_pc_w_i;
+      redir_ghr_tag  = predec_redir_ghr_i;
     end else if (s3_redirect_i) begin
       active_redir_o = REDIR_S3;
       any_redir      = 1'b1;
