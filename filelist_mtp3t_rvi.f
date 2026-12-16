@@ -1,6 +1,9 @@
-# Pure 32-bit RVI MTP-3T-TC-3G+ RTL Filelist (S1 Mini-TAGE + ASB Controller)
+# Pure 32-bit RVI MTP-3T-TC-3G+ Complete Frontend RTL Filelist
 rtl/mtp3t_rvi_pkg.sv
 rtl/semantage_sram_1r1w.sv
+rtl/uftb_512_rvi.sv
 rtl/s1_minitage.sv
+rtl/main_ftb_8k_rvi.sv
 rtl/asb_ahead_ctrl.sv
 rtl/tc_512_rvi.sv
+rtl/mtp3t_fe_3g_plus_top.sv
